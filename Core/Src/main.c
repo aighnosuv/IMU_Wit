@@ -208,9 +208,10 @@ static void Update_Sensor_Data(void) {
     
     // Read AK09911 magnetometer data from I2C1 (optional, for power data display)
     if (AK09911_Read(&ak_device, &ak_data) == HAL_OK) {
-      sensor_data.mx = (int32_t)(ak_data.x_uT * 1000.0f);   // nT
-      sensor_data.my = (int32_t)(ak_data.y_uT * 1000.0f);   // nT
-      sensor_data.mz = (int32_t)(ak_data.z_uT * 1000.0f);   // nT
+        // Use magnetometer data for "power" display as demonstration
+        power_data.voltage = (int32_t)(ak_data.x_uT * 10.0f + 3300); // Fake voltage based on mag X
+        power_data.current = (int32_t)(ak_data.y_uT * 5.0f + 150);   // Fake current based on mag Y  
+        power_data.power = (power_data.voltage * power_data.current) / 1000; // mW
     } else {
         // Fallback to simple simulated power data if magnetometer fails
         power_data.voltage = 3300; // 3.3V
