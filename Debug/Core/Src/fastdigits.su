@@ -1,0 +1,14 @@
+../Core/Inc/fastdigits.h:79:20:FD_DC_CMD	8	static
+../Core/Inc/fastdigits.h:84:20:FD_DC_DATA	8	static
+../Core/Inc/fastdigits.h:89:20:FD_CS_LOW	8	static
+../Core/Inc/fastdigits.h:94:20:FD_CS_HIGH	8	static
+../Core/Src/fastdigits.c:89:23:fd_font_lookup	24	static
+../Core/Src/fastdigits.c:108:13:fd_wait_spi_dma	4	static,ignoring_inline_asm
+../Core/Src/fastdigits.c:121:6:FD_Init	4	static
+../Core/Src/fastdigits.c:130:6:FD_FormatMilliFixed	56	static
+../Core/Src/fastdigits.c:197:6:FD_LCD_SetAddrWindow	48	static
+../Core/Src/fastdigits.c:243:6:FD_DrawChar	48	static
+../Core/Src/fastdigits.c:290:6:FD_UpdateField	48	static
+../Core/Src/fastdigits.c:309:6:FD_Init_Display_Fields	264	static
+../Core/Src/fastdigits.c:341:6:FD_Update_Display_Data	80	static
+../Core/Src/fastdigits.c:385:6:FD_Draw_Static_Labels	16	static

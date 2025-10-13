@@ -1,0 +1,38 @@
+/**
+ * @file connection_diagram.txt
+ * @brief Sơ đồ kết nối ST7735 LCD với STM32F411CEU6
+ */
+
+STM32F411CEU6 BlackPill <---> ST7735 LCD Module
+=====================================
+
+VCC (3.3V)  <---> VCC
+GND         <---> GND
+PA5 (SCK)   <---> SCL/SCLK
+PA7 (MOSI)  <---> SDA/MOSI
+PA4 (CS)    <---> CS
+PB0 (DC)    <---> DC/A0
+PB1 (RST)   <---> RST/RESET
+
+Lưu ý:
+- Không kết nối MISO vì LCD chỉ nhận dữ liệu
+- VCC phải là 3.3V, không dùng 5V
+- Tất cả tín hiệu điều khiển đều 3.3V logic
+- CS: Chip Select (Active Low)
+- DC: Data/Command Select (Low=Command, High=Data)
+- RST: Reset (Active Low)
+
+SPI Configuration:
+- Mode: Master
+- Data Size: 8-bit
+- Clock Polarity: Low (CPOL=0)
+- Clock Phase: 1 Edge (CPHA=0)
+- Baud Rate: 48MHz/2 = 24MHz (max speed)
+- First Bit: MSB
+- NSS: Software managed
+
+DMA Configuration:
+- DMA2 Stream 3 Channel 3 for SPI1_TX
+- Memory to Peripheral direction
+- Increment memory address
+- Priority: Medium

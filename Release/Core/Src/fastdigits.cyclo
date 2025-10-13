@@ -1,0 +1,10 @@
+../Core/Inc/fastdigits.h:79:20:FD_DC_CMD	1
+../Core/Inc/fastdigits.h:84:20:FD_DC_DATA	1
+../Core/Src/fastdigits.c:121:6:FD_Init	3
+../Core/Src/fastdigits.c:130:6:FD_FormatMilliFixed	17
+../Core/Src/fastdigits.c:197:6:FD_LCD_SetAddrWindow	3
+../Core/Src/fastdigits.c:243:6:FD_DrawChar	14
+../Core/Src/fastdigits.c:290:6:FD_UpdateField	8
+../Core/Src/fastdigits.c:309:6:FD_Init_Display_Fields	2
+../Core/Src/fastdigits.c:341:6:FD_Update_Display_Data	6
+../Core/Src/fastdigits.c:385:6:FD_Draw_Static_Labels	1

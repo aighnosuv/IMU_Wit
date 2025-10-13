@@ -1,0 +1,10 @@
+../Core/Src/ak09911.c:19:26:wr	40	static
+../Core/Src/ak09911.c:8:26:rd	40	static
+../Core/Src/ak09911.c:31:13:AK09911_GetLastErrorString	0	static
+../Core/Src/ak09911.c:44:19:AK09911_SoftReset	8	static
+../Core/Src/ak09911.c:51:19:AK09911_SetMode	0	static
+../Core/Src/ak09911.c:55:19:AK09911_Init	24	static
+../Core/Src/ak09911.c:126:19:AK09911_ReadWhoAmI	16	static
+../Core/Src/ak09911.c:133:7:AK09911_CalculateHeading	8	static
+../Core/Src/ak09911.c:96:19:AK09911_Read	40	static
+../Core/Src/ak09911.c:140:6:AK09911_ClearError	0	static

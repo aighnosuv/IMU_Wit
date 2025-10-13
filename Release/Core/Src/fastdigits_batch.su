@@ -1,0 +1,3 @@
+../Core/Src/fastdigits_batch.c:63:10:FD_EstimateCharCost	0	static
+../Core/Src/fastdigits_batch.c:71:6:FD_SetBudget	0	static
+../Core/Src/fastdigits_batch.c:75:6:FD_RenderBatch	56	static

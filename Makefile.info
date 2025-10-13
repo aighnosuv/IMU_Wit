@@ -1,0 +1,52 @@
+# Simple build instruction for FastST7735 project
+# Note: This project is designed to be built with STM32CubeIDE
+
+# To build this project:
+# 1. Open STM32CubeIDE
+# 2. Import this project folder
+# 3. Build using Ctrl+B or Project -> Build Project
+
+# Alternative: Use STM32CubeMX + external toolchain
+# 1. Open FastST7735.ioc in STM32CubeMX
+# 2. Generate code for your preferred toolchain
+# 3. Add the FastST7735lib source files to the generated project
+
+# Key files added to the project:
+# - Core/Inc/fastdigits.h
+# - Core/Inc/font16_digits.h  
+# - Core/Inc/font12_digits.h
+# - Core/Src/fastdigits.c
+# - Core/Src/main.c (modified)
+
+# Hardware connections required:
+# STM32F411 -> ST7735 LCD
+# PA5 (SCK) -> SCL
+# PA7 (MOSI) -> SDA  
+# PA4 (CS) -> CS
+# PB0 (DC) -> DC
+# PB1 (RST) -> RST
+# 3.3V -> VCC
+# GND -> GND
+
+# Expected build output:
+# - FastST7735.elf (main executable)
+# - FastST7735.bin (binary for flashing)
+# - FastST7735.hex (hex file for programming)
+
+.PHONY: info
+info:
+	@echo "FastST7735 Project"
+	@echo "=================="
+	@echo "This project demonstrates optimized ST7735 LCD display"
+	@echo "using the FastST7735lib library."
+	@echo ""
+	@echo "To build:"
+	@echo "1. Open STM32CubeIDE"
+	@echo "2. Import this project"
+	@echo "3. Build with Ctrl+B"
+	@echo ""
+	@echo "Features:"
+	@echo "- Simulated sensor data display"
+	@echo "- Dirty-character updates for performance"
+	@echo "- SPI-DMA streaming"
+	@echo "- 100Hz update rate"

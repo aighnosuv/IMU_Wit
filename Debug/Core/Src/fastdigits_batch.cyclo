@@ -1,0 +1,4 @@
+../Core/Src/fastdigits_batch.c:30:13:fd_find_next_run	12
+../Core/Src/fastdigits_batch.c:63:10:FD_EstimateCharCost	2
+../Core/Src/fastdigits_batch.c:71:6:FD_SetBudget	1
+../Core/Src/fastdigits_batch.c:75:6:FD_RenderBatch	14

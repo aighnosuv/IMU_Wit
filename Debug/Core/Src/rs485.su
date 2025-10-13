@@ -1,0 +1,15 @@
+../Core/Src/rs485.c:18:6:RS485_Init	8	static
+../Core/Src/rs485.c:41:6:RS485_SetTransmitMode	16	static,ignoring_inline_asm
+../Core/Src/rs485.c:47:6:RS485_SetReceiveMode	16	static,ignoring_inline_asm
+../Core/Src/rs485.c:53:6:RS485_Transmit	24	static
+../Core/Src/rs485.c:78:6:RS485_IsTransmitting	4	static
+../Core/Src/rs485.c:82:10:RS485_GetReceivedData	24	static,ignoring_inline_asm
+../Core/Src/rs485.c:105:6:RS485_FlushRx	4	static,ignoring_inline_asm
+../Core/Src/rs485.c:112:6:RS485_UART_IdleCallback	16	static
+../Core/Src/rs485.c:127:6:RS485_UART_TxCpltCallback	16	static,ignoring_inline_asm
+../Core/Src/rs485.c:139:6:RS485_DMA_RxCpltCallback	4	static
+../Core/Src/rs485.c:147:6:RS485_DMA_TxCpltCallback	8	static
+../Core/Src/rs485.c:153:6:RS485_IsInitialized	4	static
+../Core/Src/rs485.c:157:10:RS485_GetRxFrameCount	4	static
+../Core/Src/rs485.c:161:10:RS485_GetTxFrameCount	4	static
+../Core/Src/rs485.c:165:10:RS485_GetErrorCount	4	static

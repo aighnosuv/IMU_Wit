@@ -1,0 +1,12 @@
+../Core/Src/comms_modbus.c:170:13:send_error_response	1
+../Core/Src/comms_modbus.c:53:6:RS485_Task_50_100Hz	13
+../Core/Src/comms_modbus.c:182:6:cmdq_push	2
+../Core/Src/comms_modbus.c:196:6:cmdq_pop	2
+../Core/Src/comms_modbus.c:209:9:cmdq_count	1
+../Core/Src/comms_modbus.c:216:6:cmdq_clear	1
+../Core/Src/comms_modbus.c:34:6:Comms_Init	1
+../Core/Src/comms_modbus.c:223:6:UART_Idle_IRQHandler	1
+../Core/Src/comms_modbus.c:227:6:USART_TC_IRQHandler	1
+../Core/Src/comms_modbus.c:232:10:Comms_GetFrameCount	1
+../Core/Src/comms_modbus.c:236:10:Comms_GetErrorCount	1
+../Core/Src/comms_modbus.c:240:9:Comms_GetLastError	1

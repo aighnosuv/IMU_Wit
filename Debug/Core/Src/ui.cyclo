@@ -1,0 +1,12 @@
+../Core/Src/ui.c:24:13:UI_ClearScreen	1
+../Core/Src/ui.c:31:13:UI_DrawString	1
+../Core/Src/ui.c:56:6:UI_Init	1
+../Core/Src/ui.c:75:6:UI_Task_20_60Hz	20
+../Core/Src/ui.c:130:13:UI_DisplaySensorData	1
+../Core/Src/ui.c:171:13:UI_DisplayAngles	1
+../Core/Src/ui.c:212:13:UI_DisplayStatus	3
+../Core/Src/ui.c:256:6:UI_SetDisplayMode	2
+../Core/Src/ui.c:265:9:UI_GetDisplayMode	1
+../Core/Src/ui.c:269:6:UI_ToggleDisplayMode	1
+../Core/Src/ui.c:273:10:UI_GetUpdateCount	1
+../Core/Src/ui.c:277:10:UI_GetLastUpdateTime	1

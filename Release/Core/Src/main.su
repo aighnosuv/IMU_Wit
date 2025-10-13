@@ -1,0 +1,8 @@
+../Core/Inc/fastdigits.h:89:20:FD_CS_LOW	0	static
+../Core/Inc/fastdigits.h:94:20:FD_CS_HIGH	0	static
+../Core/Src/main.c:127:13:ST7735_WriteCommand	16	static
+../Core/Src/main.c:137:13:ST7735_WriteData.constprop	8	static
+../Core/Src/main.c:232:6:HAL_SPI_TxCpltCallback	0	static
+../Core/Src/main.c:314:6:SystemClock_Config	88	static,ignoring_inline_asm
+../Core/Src/main.c:244:5:main	56	static,ignoring_inline_asm
+../Core/Src/main.c:670:6:Error_Handler	0	static,ignoring_inline_asm

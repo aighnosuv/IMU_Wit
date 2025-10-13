@@ -1,0 +1,2 @@
+../Core/Src/snapshot.c:11:6:snapshot_init	16	static
+../Core/Src/snapshot.c:21:6:snapshot_publish	8	static,ignoring_inline_asm
