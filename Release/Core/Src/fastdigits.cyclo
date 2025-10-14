@@ -5,6 +5,6 @@
 ../Core/Src/fastdigits.c:197:6:FD_LCD_SetAddrWindow	3
 ../Core/Src/fastdigits.c:243:6:FD_DrawChar	14
 ../Core/Src/fastdigits.c:290:6:FD_UpdateField	8
-../Core/Src/fastdigits.c:309:6:FD_Init_Display_Fields	2
-../Core/Src/fastdigits.c:341:6:FD_Update_Display_Data	6
-../Core/Src/fastdigits.c:385:6:FD_Draw_Static_Labels	1
+../Core/Src/fastdigits.c:309:6:FD_Init_Display_Fields	3
+../Core/Src/fastdigits.c:352:6:FD_Update_Display_Data	7
+../Core/Src/fastdigits.c:403:6:FD_Draw_Static_Labels	2

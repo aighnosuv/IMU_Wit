@@ -24,6 +24,8 @@
 #include "fastdigits.h"
 #include "font16_digits.h"
 #include "font12_digits.h"
+#include "mpu9250.h"
+#include "ak09911.h"
 #include <math.h>
 /* USER CODE END Includes */
 
@@ -67,7 +69,27 @@ static ak09911_data_t ak_data;
 
 // Sensor data for display (compatible with fastdigits)
 static FD_Sensor_Data_t sensor_data;
-static FD_Power_Data_t power_data;
+static FD_Quaternion_Data_t quat_data;
+
+// Simple quaternion filter variables
+static float q0 = 1.0f, q1 = 0.0f, q2 = 0.0f, q3 = 0.0f;
+static float beta = 0.3f; // 2 * proportional gain (Madgwick filter parameter) - increased for faster response
+static uint32_t quat_update_count = 0; // Debug counter
+
+// State Machine definitions
+typedef enum {
+    STATE_INIT,
+    STATE_READ_SENSORS,
+    STATE_PROCESS_DATA,
+    STATE_UPDATE_DISPLAY,
+    STATE_IDLE,
+    STATE_ERROR
+} SystemState_t;
+
+static SystemState_t current_state = STATE_INIT;
+static uint32_t last_sensor_update = 0;
+static uint32_t last_display_update = 0;
+static uint32_t sensor_error_count = 0;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -84,6 +106,9 @@ static void MX_USART6_UART_Init(void);
 static void Init_Display(void);
 static void Init_Sensors(void);
 static void Update_Sensor_Data(void);
+static void Update_Quaternion(float ax, float ay, float az, float gx, float gy, float gz, float mx, float my, float mz, float dt);
+static void StateMachine_Process(void);
+static void Handle_Sensor_Errors(void);
 static void ST7735_Init(void);
 static void ST7735_WriteCommand(uint8_t cmd);
 static void ST7735_WriteData(uint8_t* data, uint16_t len);
@@ -175,54 +200,245 @@ static void Init_Display(void) {
  * @brief Initialize sensors (MPU9250 and AK09911)
  */
 static void Init_Sensors(void) {
+    HAL_Delay(50); // Allow I2C to stabilize
+    
     // Initialize MPU9250 on I2C3 (PA8=SCL, PB4=SDA)
     if (MPU9250_Init(&hi2c3) == HAL_OK) {
         // MPU9250 initialized successfully on I2C3
+        // Configure sample rate and sensitivity if needed
     }
     
-    // Initialize AK09911 magnetometer on I2C1 (PB6=SCL, PB7=SDA)
+    HAL_Delay(10);
+    
+    // Initialize AK09911 magnetometer on I2C1 (PB6=SCL, PB7=SDA)  
     if (AK09911_Init(&ak_device, &hi2c1, AK09911_ADDR) == HAL_OK) {
         // AK09911 initialized successfully on I2C1
+        // Set continuous measurement mode at 100Hz
+        AK09911_SetMode(&ak_device, AK_MODE_CONT_100);
     }
     
-    HAL_Delay(100); // Let sensors stabilize
+    HAL_Delay(100); // Let sensors stabilize and begin measurements
+    
+    // Initialize quaternion filter to reasonable starting values
+    q0 = 1.0f; q1 = 0.0f; q2 = 0.0f; q3 = 0.0f;
+    
+    // Initialize quaternion data structure  
+    quat_data.q0 = 1.0f;
+    quat_data.q1 = 0.0f;
+    quat_data.q2 = 0.0f;
+    quat_data.q3 = 0.0f;
+    quat_data.roll = 0.0f;
+    quat_data.pitch = 0.0f;
+    quat_data.yaw = 0.0f;
+}
+
+// Note: Update_Sensor_Data() function has been integrated into StateMachine_Process()
+
+/**
+ * @brief Simple complementary filter for attitude estimation  
+ * @param ax, ay, az Accelerometer readings (g)
+ * @param gx, gy, gz Gyroscope readings (rad/s)
+ * @param mx, my, mz Magnetometer readings (µT) - used for yaw correction
+ * @param dt Delta time (seconds)
+ */
+static void Update_Quaternion(float ax, float ay, float az, float gx, float gy, float gz, float mx, float my, float mz, float dt) {
+    quat_update_count++; // Debug counter to verify function is called
+    // Simple approach: calculate Euler angles directly from accelerometer and gyroscope
+    static float roll_acc, pitch_acc, yaw_gyro = 0.0f;
+    static float roll_est = 0.0f, pitch_est = 0.0f, yaw_est = 0.0f;
+    
+    // Calculate roll and pitch from accelerometer (when device is not accelerating)
+    float accel_magnitude = sqrtf(ax * ax + ay * ay + az * az);
+    
+    if (accel_magnitude > 0.5f && accel_magnitude < 1.5f) { // Only use accel when close to 1g
+        // Calculate roll and pitch from accelerometer
+        roll_acc = atan2f(ay, sqrtf(ax * ax + az * az)) * 57.295779513f;
+        pitch_acc = atan2f(-ax, sqrtf(ay * ay + az * az)) * 57.295779513f;
+        
+        // Complementary filter: combine gyro and accel
+        roll_est = 0.98f * (roll_est + gy * dt * 57.295779513f) + 0.02f * roll_acc;
+        pitch_est = 0.98f * (pitch_est + gx * dt * 57.295779513f) + 0.02f * pitch_acc;
+    } else {
+        // Only use gyroscope when accelerating
+        roll_est += gy * dt * 57.295779513f;
+        pitch_est += gx * dt * 57.295779513f;  
+    }
+    
+    // Integrate yaw from gyroscope
+    yaw_gyro += gz * dt * 57.295779513f;
+    
+    // Use magnetometer for yaw correction if available
+    if (mx != 0.0f || my != 0.0f) {
+        // Calculate magnetic heading
+        float mag_yaw = atan2f(my, mx) * 57.295779513f;
+        if (mag_yaw < 0) mag_yaw += 360.0f;
+        
+        // Simple low-pass filter for yaw correction
+        yaw_est = 0.95f * yaw_gyro + 0.05f * mag_yaw;
+    } else {
+        yaw_est = yaw_gyro;
+    }
+    
+    // Keep yaw in 0-360 range
+    while (yaw_est > 360.0f) yaw_est -= 360.0f;
+    while (yaw_est < 0.0f) yaw_est += 360.0f;
+    yaw_gyro = yaw_est; // Update integrated yaw
+    
+    // Store Euler angles
+    quat_data.roll = roll_est;
+    quat_data.pitch = pitch_est;  
+    quat_data.yaw = yaw_est;
+    
+    // Convert Euler angles back to quaternion for display
+    float cr = cosf(roll_est * 0.008726646f * 0.5f);   // cos(roll/2)
+    float sr = sinf(roll_est * 0.008726646f * 0.5f);   // sin(roll/2)
+    float cp = cosf(pitch_est * 0.008726646f * 0.5f);  // cos(pitch/2)
+    float sp = sinf(pitch_est * 0.008726646f * 0.5f);  // sin(pitch/2)
+    float cy = cosf(yaw_est * 0.008726646f * 0.5f);    // cos(yaw/2)
+    float sy = sinf(yaw_est * 0.008726646f * 0.5f);    // sin(yaw/2)
+    
+    // Quaternion multiplication (ZYX order)
+    q0 = cr * cp * cy + sr * sp * sy;
+    q1 = sr * cp * cy - cr * sp * sy;
+    q2 = cr * sp * cy + sr * cp * sy;
+    q3 = cr * cp * sy - sr * sp * cy;
+    
+    // Normalize quaternion
+    float norm = sqrtf(q0*q0 + q1*q1 + q2*q2 + q3*q3);
+    if (norm > 0.0f) {
+        q0 /= norm;
+        q1 /= norm;  
+        q2 /= norm;
+        q3 /= norm;
+    }
+    
+    // Store quaternion data
+    quat_data.q0 = q0;
+    quat_data.q1 = q1;
+    quat_data.q2 = q2;
+    quat_data.q3 = q3;
 }
 
 /**
- * @brief Update sensor data from real sensors
+ * @brief State Machine Implementation for IMU System
  */
-static void Update_Sensor_Data(void) {
-    // Read MPU9250 data from I2C3
-    if (MPU9250_ReadAll(&hi2c3, &mpu_data) == HAL_OK) {
-        // Convert to milli units for display compatibility
-        sensor_data.ax = (int32_t)(mpu_data.accel_x * 1000.0f);  // milli-g
-        sensor_data.ay = (int32_t)(mpu_data.accel_y * 1000.0f);  // milli-g  
-        sensor_data.az = (int32_t)(mpu_data.accel_z * 1000.0f);  // milli-g
-        
-        sensor_data.gx = (int32_t)(mpu_data.gyro_x * 1000.0f);   // milli-dps
-        sensor_data.gy = (int32_t)(mpu_data.gyro_y * 1000.0f);   // milli-dps
-        sensor_data.gz = (int32_t)(mpu_data.gyro_z * 1000.0f);   // milli-dps
-        
-        sensor_data.temp = (int32_t)(mpu_data.temp * 1000.0f);   // milli-celsius
-    }
+static void StateMachine_Process(void) {
+    uint32_t current_time = HAL_GetTick();
+    static uint32_t sensor_read_errors = 0;
     
-    // Read AK09911 magnetometer data from I2C1 (optional, for power data display)
-    if (AK09911_Read(&ak_device, &ak_data) == HAL_OK) {
-        // Use magnetometer data for "power" display as demonstration
-        power_data.voltage = (int32_t)(ak_data.x_uT * 10.0f + 3300); // Fake voltage based on mag X
-        power_data.current = (int32_t)(ak_data.y_uT * 5.0f + 150);   // Fake current based on mag Y  
-        power_data.power = (power_data.voltage * power_data.current) / 1000; // mW
-    } else {
-        // Fallback to simple simulated power data if magnetometer fails
-        power_data.voltage = 3300; // 3.3V
-        power_data.current = 150;  // 150mA
-        power_data.power = 495;    // 495mW
+    switch (current_state) {
+        case STATE_INIT:
+            // Initialization complete, move to sensor reading
+            current_state = STATE_READ_SENSORS;
+            last_sensor_update = current_time;
+            last_display_update = current_time;
+            break;
+            
+        case STATE_READ_SENSORS:
+            // Read sensors at 100Hz (every 10ms)
+            if (current_time - last_sensor_update >= 10) {
+                last_sensor_update = current_time;
+                
+                // Read MPU9250 and AK09911 
+                HAL_StatusTypeDef mpu_status = MPU9250_ReadAll(&hi2c3, &mpu_data);
+                HAL_StatusTypeDef mag_status = AK09911_Read(&ak_device, &ak_data);
+                
+                if (mpu_status == HAL_OK) {
+                    sensor_read_errors = 0; // Reset error counter on success
+                    current_state = STATE_PROCESS_DATA;
+                } else {
+                    sensor_read_errors++;
+                    if (sensor_read_errors > 10) { // Too many consecutive errors
+                        current_state = STATE_ERROR;
+                        sensor_error_count++;
+                    }
+                }
+                
+                // Store magnetometer data even if read fails (keep last known values)
+                if (mag_status == HAL_OK) {
+                    sensor_data.mx = (int32_t)(ak_data.x_uT * 1000.0f);
+                    sensor_data.my = (int32_t)(ak_data.y_uT * 1000.0f);
+                    sensor_data.mz = (int32_t)(ak_data.z_uT * 1000.0f);
+                    sensor_data.heading = ak_data.heading_deg;
+                }
+            }
+            break;
+            
+        case STATE_PROCESS_DATA:
+            // Process IMU data and calculate quaternion
+            if (mpu_data.accel_x != 0 || mpu_data.accel_y != 0 || mpu_data.accel_z != 0) {
+                // Convert to display format
+                sensor_data.ax = (int32_t)(mpu_data.accel_x * 1000.0f);
+                sensor_data.ay = (int32_t)(mpu_data.accel_y * 1000.0f);  
+                sensor_data.az = (int32_t)(mpu_data.accel_z * 1000.0f);
+                sensor_data.gx = (int32_t)(mpu_data.gyro_x * 1000.0f);
+                sensor_data.gy = (int32_t)(mpu_data.gyro_y * 1000.0f);
+                sensor_data.gz = (int32_t)(mpu_data.gyro_z * 1000.0f);
+                sensor_data.temp = (int32_t)(mpu_data.temp * 1000.0f);
+                
+                // Update quaternion filter
+                float dt = (current_time - last_sensor_update) / 1000.0f;
+                if (dt > 0.001f && dt < 0.1f) { // Reasonable dt range
+                    Update_Quaternion(mpu_data.accel_x, mpu_data.accel_y, mpu_data.accel_z,
+                                     mpu_data.gyro_x * 0.0174533f, mpu_data.gyro_y * 0.0174533f, mpu_data.gyro_z * 0.0174533f,
+                                     ak_data.x_uT, ak_data.y_uT, ak_data.z_uT, dt);
+                }
+            }
+            current_state = STATE_UPDATE_DISPLAY;
+            break;
+            
+        case STATE_UPDATE_DISPLAY:
+            // Update display at 50Hz (every 20ms) to reduce SPI load
+            if (current_time - last_display_update >= 20) {
+                last_display_update = current_time;
+                FD_Update_Display_Data(&sensor_data, &quat_data);
+            }
+            current_state = STATE_IDLE;
+            break;
+            
+        case STATE_IDLE:
+            // Brief idle state before next sensor read
+            current_state = STATE_READ_SENSORS;
+            break;
+            
+        case STATE_ERROR:
+            // Handle sensor errors
+            Handle_Sensor_Errors();
+            // Try to recover after 1 second
+            if (current_time % 1000 < 10) {
+                current_state = STATE_READ_SENSORS;
+                sensor_read_errors = 0;
+            }
+            break;
+            
+        default:
+            current_state = STATE_INIT;
+            break;
     }
 }
 
-
-
-
+/**
+ * @brief Handle sensor errors and attempt recovery
+ */
+static void Handle_Sensor_Errors(void) {
+    static uint32_t last_error_time = 0;
+    uint32_t current_time = HAL_GetTick();
+    
+    // Log error every second to avoid spam
+    if (current_time - last_error_time > 1000) {
+        last_error_time = current_time;
+        
+        // Try to reinitialize sensors
+        if (MPU9250_Init(&hi2c3) == HAL_OK) {
+            // MPU9250 recovery successful
+        }
+        
+        if (AK09911_Init(&ak_device, &hi2c1, AK09911_ADDR) == HAL_OK) {
+            AK09911_SetMode(&ak_device, AK_MODE_CONT_100);
+            // AK09911 recovery successful
+        }
+    }
+}
 
 /* NOTE: I2C initialization functions will be generated by STM32CubeIDE */
 
@@ -295,14 +511,11 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    // Update simulated sensor data
-    Update_Sensor_Data();
+    // Process state machine
+    StateMachine_Process();
     
-    // Update display with new data (optimized rendering)
-    FD_Update_Display_Data(&sensor_data, &power_data);
-    
-    // Delay to simulate 100Hz update rate
-    HAL_Delay(10);
+    // Small delay to prevent excessive CPU usage
+    HAL_Delay(1);
   }
   /* USER CODE END 3 */
 }

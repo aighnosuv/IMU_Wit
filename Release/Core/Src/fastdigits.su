@@ -6,5 +6,5 @@
 ../Core/Src/fastdigits.c:243:6:FD_DrawChar	48	static,ignoring_inline_asm
 ../Core/Src/fastdigits.c:290:6:FD_UpdateField	56	static
 ../Core/Src/fastdigits.c:309:6:FD_Init_Display_Fields	24	static
-../Core/Src/fastdigits.c:341:6:FD_Update_Display_Data	32	static
-../Core/Src/fastdigits.c:385:6:FD_Draw_Static_Labels	24	static
+../Core/Src/fastdigits.c:352:6:FD_Update_Display_Data	40	static
+../Core/Src/fastdigits.c:403:6:FD_Draw_Static_Labels	32	static

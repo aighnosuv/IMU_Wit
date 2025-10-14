@@ -111,22 +111,23 @@ typedef struct {
 } FD_Font1bpp;
 
 /**
- * @brief Sensor data structure for simulation
+ * @brief Sensor data structure for real IMU data
  */
 typedef struct {
     int32_t ax, ay, az;       // Accelerometer (milli-g)
     int32_t gx, gy, gz;       // Gyroscope (milli-dps) 
     int32_t temp;             // Temperature (milli-celsius)
+    int32_t mx, my, mz;       // Magnetometer (milli-µT)
+    float heading;            // Magnetic heading (degrees)
 } FD_Sensor_Data_t;
 
 /**
- * @brief Power monitoring data structure
+ * @brief Quaternion data structure
  */
 typedef struct {
-    int32_t voltage;          // Battery voltage (milli-volts)
-    int32_t current;          // Current consumption (milli-amps)
-    int32_t power;            // Power consumption (milli-watts)
-} FD_Power_Data_t;
+    float q0, q1, q2, q3;     // Quaternion components (w, x, y, z)
+    float roll, pitch, yaw;   // Euler angles in degrees
+} FD_Quaternion_Data_t;
 
 /**
  * @brief Display field structure for optimized rendering
@@ -227,11 +228,11 @@ void FD_LCD_SetAddrWindow(uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1);
 void FD_Init_Display_Fields(void);
 
 /**
- * @brief Update display with sensor and power data
+ * @brief Update display with sensor and quaternion data
  * @param sensor_data Pointer to sensor data structure
- * @param power_data Pointer to power data structure
+ * @param quat_data Pointer to quaternion data structure
  */
-void FD_Update_Display_Data(const FD_Sensor_Data_t* sensor_data, const FD_Power_Data_t* power_data);
+void FD_Update_Display_Data(const FD_Sensor_Data_t* sensor_data, const FD_Quaternion_Data_t* quat_data);
 
 /**
  * @brief Draw static labels on display

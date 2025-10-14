@@ -37,15 +37,15 @@ const FD_Font1bpp FD_Font12_Digits = {
     .charset = "0123456789+-. "
 };
 
-/** Display buffers for sensor and power data */
-static char sensor_prev[7][8];  // 7 trường dữ liệu sensor
-static char sensor_curr[7][8];
-static char power_prev[3][8];   // 3 trường dữ liệu power
-static char power_curr[3][8];
+/** Display buffers for sensor and quaternion data */
+static char sensor_prev[10][8];  // 10 fields: ax,ay,az,gx,gy,gz,temp,mx,my,mz
+static char sensor_curr[10][8];
+static char quat_prev[7][8];     // 7 fields: q0,q1,q2,q3,roll,pitch,yaw,heading
+static char quat_curr[7][8];
 
 /** Display field configurations */
-static FD_Display_Field_t sensor_fields[7];
-static FD_Display_Field_t power_fields[3];
+static FD_Display_Field_t sensor_fields[10];
+static FD_Display_Field_t quat_fields[7];
 
 // ============================================================================
 // PRIVATE FUNCTIONS
@@ -308,74 +308,92 @@ void FD_UpdateField(uint16_t x, uint16_t y, const char* prev, const char* curr,
  */
 void FD_Init_Display_Fields(void) {
     // Initialize sensor data fields (using Font12 for all, 128x160 layout)
-    // Accelerometer (White) - Left column  
+    // Accelerometer (White) - Top left column
     sensor_fields[0] = (FD_Display_Field_t){2,   20, 7, 0xFFFF, 0x0000, &FD_Font12_Digits, sensor_prev[0], sensor_curr[0]}; // ax
-    sensor_fields[1] = (FD_Display_Field_t){2,   35, 7, 0xFFFF, 0x0000, &FD_Font12_Digits, sensor_prev[1], sensor_curr[1]}; // ay
-    sensor_fields[2] = (FD_Display_Field_t){2,   50, 7, 0xFFFF, 0x0000, &FD_Font12_Digits, sensor_prev[2], sensor_curr[2]}; // az
+    sensor_fields[1] = (FD_Display_Field_t){2,   32, 7, 0xFFFF, 0x0000, &FD_Font12_Digits, sensor_prev[1], sensor_curr[1]}; // ay
+    sensor_fields[2] = (FD_Display_Field_t){2,   44, 7, 0xFFFF, 0x0000, &FD_Font12_Digits, sensor_prev[2], sensor_curr[2]}; // az
     
-    // Gyroscope (Green) - Right column
+    // Gyroscope (Green) - Top right column
     sensor_fields[3] = (FD_Display_Field_t){66,  20, 7, 0x07E0, 0x0000, &FD_Font12_Digits, sensor_prev[3], sensor_curr[3]}; // gx
-    sensor_fields[4] = (FD_Display_Field_t){66,  35, 7, 0x07E0, 0x0000, &FD_Font12_Digits, sensor_prev[4], sensor_curr[4]}; // gy
-    sensor_fields[5] = (FD_Display_Field_t){66,  50, 7, 0x07E0, 0x0000, &FD_Font12_Digits, sensor_prev[5], sensor_curr[5]}; // gz
+    sensor_fields[4] = (FD_Display_Field_t){66,  32, 7, 0x07E0, 0x0000, &FD_Font12_Digits, sensor_prev[4], sensor_curr[4]}; // gy
+    sensor_fields[5] = (FD_Display_Field_t){66,  44, 7, 0x07E0, 0x0000, &FD_Font12_Digits, sensor_prev[5], sensor_curr[5]}; // gz
     
-    // Temperature (Red) - Center bottom of sensor area
-    sensor_fields[6] = (FD_Display_Field_t){30,  70, 7, 0xF800, 0x0000, &FD_Font12_Digits, sensor_prev[6], sensor_curr[6]}; // temp
+    // Temperature (Red) - Center
+    sensor_fields[6] = (FD_Display_Field_t){30,  58, 7, 0xF800, 0x0000, &FD_Font12_Digits, sensor_prev[6], sensor_curr[6]}; // temp
     
-    // Initialize power data fields (Blue) - Bottom area
-    power_fields[0] = (FD_Display_Field_t){2,  100, 7, 0x001F, 0x0000, &FD_Font12_Digits, power_prev[0], power_curr[0]}; // voltage
-    power_fields[1] = (FD_Display_Field_t){66, 100, 7, 0x001F, 0x0000, &FD_Font12_Digits, power_prev[1], power_curr[1]}; // current  
-    power_fields[2] = (FD_Display_Field_t){30, 115, 7, 0x001F, 0x0000, &FD_Font12_Digits, power_prev[2], power_curr[2]}; // power
+    // Magnetometer (Cyan) - Middle section
+    sensor_fields[7] = (FD_Display_Field_t){2,   75, 7, 0x07FF, 0x0000, &FD_Font12_Digits, sensor_prev[7], sensor_curr[7]}; // mx
+    sensor_fields[8] = (FD_Display_Field_t){66,  75, 7, 0x07FF, 0x0000, &FD_Font12_Digits, sensor_prev[8], sensor_curr[8]}; // my
+    sensor_fields[9] = (FD_Display_Field_t){30,  87, 7, 0x07FF, 0x0000, &FD_Font12_Digits, sensor_prev[9], sensor_curr[9]}; // mz
+    
+    // Quaternion data fields (Purple/Magenta) - Bottom section
+    quat_fields[0] = (FD_Display_Field_t){2,   105, 6, 0xF81F, 0x0000, &FD_Font12_Digits, quat_prev[0], quat_curr[0]}; // q0
+    quat_fields[1] = (FD_Display_Field_t){50,  105, 6, 0xF81F, 0x0000, &FD_Font12_Digits, quat_prev[1], quat_curr[1]}; // q1
+    quat_fields[2] = (FD_Display_Field_t){2,   117, 6, 0xF81F, 0x0000, &FD_Font12_Digits, quat_prev[2], quat_curr[2]}; // q2
+    quat_fields[3] = (FD_Display_Field_t){50,  117, 6, 0xF81F, 0x0000, &FD_Font12_Digits, quat_prev[3], quat_curr[3]}; // q3
+    
+    // Euler angles (Yellow) - Bottom
+    quat_fields[4] = (FD_Display_Field_t){2,   135, 6, 0xFFE0, 0x0000, &FD_Font12_Digits, quat_prev[4], quat_curr[4]}; // roll
+    quat_fields[5] = (FD_Display_Field_t){50,  135, 6, 0xFFE0, 0x0000, &FD_Font12_Digits, quat_prev[5], quat_curr[5]}; // pitch
+    quat_fields[6] = (FD_Display_Field_t){26,  147, 6, 0xFFE0, 0x0000, &FD_Font12_Digits, quat_prev[6], quat_curr[6]}; // yaw/heading
     
     // Initialize previous buffers with spaces
-    for(int i = 0; i < 7; i++) {
+    for(int i = 0; i < 10; i++) {
         strcpy(sensor_prev[i], "       ");
     }
-    for(int i = 0; i < 3; i++) {
-        strcpy(power_prev[i], "       ");
+    for(int i = 0; i < 7; i++) {
+        strcpy(quat_prev[i], "      ");
     }
 }
 
 /**
- * @brief Update display with sensor and power data
+ * @brief Update display with sensor and quaternion data
  */
-void FD_Update_Display_Data(const FD_Sensor_Data_t* sensor_data, const FD_Power_Data_t* power_data) {
-    if (sensor_data == NULL || power_data == NULL) return;
+void FD_Update_Display_Data(const FD_Sensor_Data_t* sensor_data, const FD_Quaternion_Data_t* quat_data) {
+    if (sensor_data == NULL || quat_data == NULL) return;
     
-    // Format sensor data
-    FD_FormatMilliFixed(sensor_curr[0], sensor_data->ax, 7, 3);  // ax
-    FD_FormatMilliFixed(sensor_curr[1], sensor_data->ay, 7, 3);  // ay
-    FD_FormatMilliFixed(sensor_curr[2], sensor_data->az, 7, 3);  // az
-    FD_FormatMilliFixed(sensor_curr[3], sensor_data->gx, 7, 2);  // gx
-    FD_FormatMilliFixed(sensor_curr[4], sensor_data->gy, 7, 2);  // gy
-    FD_FormatMilliFixed(sensor_curr[5], sensor_data->gz, 7, 2);  // gz
+    // Format sensor data (10 fields total)
+    FD_FormatMilliFixed(sensor_curr[0], sensor_data->ax, 7, 3);    // ax
+    FD_FormatMilliFixed(sensor_curr[1], sensor_data->ay, 7, 3);    // ay
+    FD_FormatMilliFixed(sensor_curr[2], sensor_data->az, 7, 3);    // az
+    FD_FormatMilliFixed(sensor_curr[3], sensor_data->gx, 7, 2);    // gx
+    FD_FormatMilliFixed(sensor_curr[4], sensor_data->gy, 7, 2);    // gy
+    FD_FormatMilliFixed(sensor_curr[5], sensor_data->gz, 7, 2);    // gz
     FD_FormatMilliFixed(sensor_curr[6], sensor_data->temp / 10, 7, 2); // temp (deci-celsius)
+    FD_FormatMilliFixed(sensor_curr[7], sensor_data->mx, 7, 1);    // mx (µT)
+    FD_FormatMilliFixed(sensor_curr[8], sensor_data->my, 7, 1);    // my (µT)
+    FD_FormatMilliFixed(sensor_curr[9], sensor_data->mz, 7, 1);    // mz (µT)
     
-    // Format power data
-    FD_FormatMilliFixed(power_curr[0], power_data->voltage, 7, 3); // voltage
-    FD_FormatMilliFixed(power_curr[1], power_data->current, 7, 2); // current
-    FD_FormatMilliFixed(power_curr[2], power_data->power, 7, 2);   // power
+    // Format quaternion data (7 fields)
+    FD_FormatMilliFixed(quat_curr[0], (int32_t)(quat_data->q0 * 1000), 6, 3);      // q0
+    FD_FormatMilliFixed(quat_curr[1], (int32_t)(quat_data->q1 * 1000), 6, 3);      // q1
+    FD_FormatMilliFixed(quat_curr[2], (int32_t)(quat_data->q2 * 1000), 6, 3);      // q2
+    FD_FormatMilliFixed(quat_curr[3], (int32_t)(quat_data->q3 * 1000), 6, 3);      // q3
+    FD_FormatMilliFixed(quat_curr[4], (int32_t)(quat_data->roll * 100), 6, 1);     // roll (degrees)
+    FD_FormatMilliFixed(quat_curr[5], (int32_t)(quat_data->pitch * 100), 6, 1);    // pitch (degrees)
+    FD_FormatMilliFixed(quat_curr[6], (int32_t)(quat_data->yaw * 100), 6, 1);      // yaw (degrees)
     
     // Update display using individual field updates (optimized rendering)
-    for(int i = 0; i < 7; i++) {
+    for(int i = 0; i < 10; i++) {
         FD_UpdateField(sensor_fields[i].x, sensor_fields[i].y, 
                       sensor_fields[i].prev_str, sensor_fields[i].curr_str,
                       sensor_fields[i].max_chars, sensor_fields[i].fg565, 
                       sensor_fields[i].bg565, sensor_fields[i].font);
     }
     
-    for(int i = 0; i < 3; i++) {
-        FD_UpdateField(power_fields[i].x, power_fields[i].y,
-                      power_fields[i].prev_str, power_fields[i].curr_str,
-                      power_fields[i].max_chars, power_fields[i].fg565,
-                      power_fields[i].bg565, power_fields[i].font);
+    for(int i = 0; i < 7; i++) {
+        FD_UpdateField(quat_fields[i].x, quat_fields[i].y,
+                      quat_fields[i].prev_str, quat_fields[i].curr_str,
+                      quat_fields[i].max_chars, quat_fields[i].fg565,
+                      quat_fields[i].bg565, quat_fields[i].font);
     }
     
     // Copy current to previous for next comparison
-    for(int i = 0; i < 7; i++) {
+    for(int i = 0; i < 10; i++) {
         strcpy(sensor_prev[i], sensor_curr[i]);
     }
-    for(int i = 0; i < 3; i++) {
-        strcpy(power_prev[i], power_curr[i]);
+    for(int i = 0; i < 7; i++) {
+        strcpy(quat_prev[i], quat_curr[i]);
     }
 }
 
@@ -383,11 +401,39 @@ void FD_Update_Display_Data(const FD_Sensor_Data_t* sensor_data, const FD_Power_
  * @brief Draw static labels on display
  */
 void FD_Draw_Static_Labels(void) {
-    // Title "ST7735" centered on 128px wide screen (6 chars * 8px = 48px, center = (128-48)/2 = 40)
-    FD_DrawChar(40, 2, 'S', 0xFFFF, 0x0000, &FD_Font12_Digits);
-    FD_DrawChar(48, 2, 'T', 0xFFFF, 0x0000, &FD_Font12_Digits);
-    FD_DrawChar(56, 2, '7', 0xFFFF, 0x0000, &FD_Font12_Digits);
-    FD_DrawChar(64, 2, '7', 0xFFFF, 0x0000, &FD_Font12_Digits);
-    FD_DrawChar(72, 2, '3', 0xFFFF, 0x0000, &FD_Font12_Digits);
-    FD_DrawChar(80, 2, '5', 0xFFFF, 0x0000, &FD_Font12_Digits);
+    // Title "IMU SENSOR" centered on 128px wide screen
+    const char* title = "IMU SENSOR";
+    uint16_t title_width = strlen(title) * 8;
+    uint16_t title_x = (128 - title_width) / 2;
+    for(int i = 0; i < strlen(title); i++) {
+        FD_DrawChar(title_x + i*8, 2, title[i], 0xFFFF, 0x0000, &FD_Font12_Digits);
+    }
+    
+    // Section labels with axes
+    // Accelerometer (White) - Left column: AX, AY, AZ  
+    FD_DrawChar(2, 8, 'A', 0xFFFF, 0x0000, &FD_Font12_Digits);   
+    
+    // Gyroscope (Green) - Right column: GX, GY, GZ
+    FD_DrawChar(66, 8, 'G', 0x07E0, 0x0000, &FD_Font12_Digits);  
+    
+    // Temperature (Red) - Center: TEMP
+    FD_DrawChar(30, 8, 'T', 0xF800, 0x0000, &FD_Font12_Digits);  
+    
+    // Magnetometer (Cyan) - Center section: MX, MY, MZ, HDG
+    FD_DrawChar(34, 63, 'M', 0x07FF, 0x0000, &FD_Font12_Digits); 
+    FD_DrawChar(42, 63, 'A', 0x07FF, 0x0000, &FD_Font12_Digits);
+    FD_DrawChar(50, 63, 'G', 0x07FF, 0x0000, &FD_Font12_Digits);
+    
+    // Quaternion (Purple) - Bottom section: Q0, Q1, Q2, Q3
+    FD_DrawChar(22, 93, 'Q', 0xF81F, 0x0000, &FD_Font12_Digits); 
+    FD_DrawChar(30, 93, 'U', 0xF81F, 0x0000, &FD_Font12_Digits);
+    FD_DrawChar(38, 93, 'A', 0xF81F, 0x0000, &FD_Font12_Digits);
+    FD_DrawChar(46, 93, 'T', 0xF81F, 0x0000, &FD_Font12_Digits);
+    
+    // Euler angles (Yellow) - Bottom: ROLL, PITCH, YAW
+    FD_DrawChar(18, 123, 'E', 0xFFE0, 0x0000, &FD_Font12_Digits); 
+    FD_DrawChar(26, 123, 'U', 0xFFE0, 0x0000, &FD_Font12_Digits);
+    FD_DrawChar(34, 123, 'L', 0xFFE0, 0x0000, &FD_Font12_Digits);
+    FD_DrawChar(42, 123, 'E', 0xFFE0, 0x0000, &FD_Font12_Digits);
+    FD_DrawChar(50, 123, 'R', 0xFFE0, 0x0000, &FD_Font12_Digits);
 }
