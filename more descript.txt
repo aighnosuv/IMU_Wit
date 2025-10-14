@@ -1,0 +1,77 @@
+Định dạng dữ liệu qua các bước xử lý:
+    - Raw data sensor (int16)
+    - Filter (Q15)
+    - EKF/Mahony/Magwick sensor fusion (float)
+    - Snapshot (uint16/uint32)
+============================================================================
+FSM tổng thể:
+    [*] --> INIT
+    INIT: 
+      - Init clock, GPIO, DMA
+      - Init SPI1 (ST7735), I2C1 (AK09911), I2C3 (MPU9250), USART6 (RS485)
+      - Khởi tạo DMA TX/RX, bật timer tick 5ms
+    INIT --> CAL: Tự kiểm tra OK, cảm biến sẵn sàng
+    INIT --> ERROR: Lỗi init / không tìm thấy sensor
+
+    CAL:
+      - Thu mẫu tĩnh, ước lượng offset/bias
+      - Lưu tham số calib
+    CAL --> RUN: Điều kiện ổn định/đủ mẫu
+    CAL --> ERROR: Lỗi dữ liệu / overflow
+
+    RUN:
+      - Vòng lặp theo tick 5ms (pipeline)
+      - Cập nhật Snapshot; hiển thị; RS485 TX; xử lý lệnh
+    RUN --> ERROR: CRC/loss, sensor timeout, queue overflow
+
+    ERROR:
+      - Ghi mã lỗi, hiển thị cảnh báo
+      - Thử khởi động lại khối lỗi hoặc toàn hệ thống
+    ERROR --> INIT: Khởi động lại thành công
+============================================================================
+Main loop ()
+  A[Start] --> B[Chờ flag TICK_5ms]
+  B -->|tick| C[Đọc cờ 'I2C_DATA_READY' cho MPU/AK]
+  C --> D{Data sẵn sàng?}
+  D -- No --> E[Phát lệnh I2C đọc tiếp theo (non-blocking)]
+  D -- Yes --> F[Parse mẫu mới -> FIFO]
+  F --> G[Filter/IIR + Calib offset/bias]
+  G --> H[Sensor fusion (Mahony/Madgwick/EKF)]
+  H --> I[Normalize quat; tính Euler]
+  I --> J[Tạo Snapshot nhất quán]
+  J --> K{Có lệnh PC? (queue)}
+  K -- Yes --> L[Xử lý lệnh (calib/stream/rate)]
+  K -- No --> M[ ]
+  L --> N
+  M --> N[RS485 TX khung dữ liệu nếu 'TX_WINDOW' mở]
+  N --> O[Cập nhật màn ST7735 theo chu kỳ (ví dụ 20–50ms)]
+  O --> P{Giám sát lỗi}
+  P -- Lỗi --> Q[Đánh cờ ERROR + log]
+  P -- OK --> R[Clear flags; sleep/wait]
+  Q --> R
+  R --> B
+- Tần suất: pipeline 5 ms (200 Hz) theo thiết kế FSM của bạn. 
+- Nguồn dữ liệu đồng nhất: hiển thị và RS-485 cùng lấy từ Snapshot để tránh không nhất quán. 
+============================================================================
+Tương tác các ngắt (ISR nhẹ, chỉ đặt cờ)
+    flowchart LR
+        TMR[TIMx Update 5ms] -->|ISR| FTICK[set TICK_5ms]
+        I2C1[I2C1 DMA RX AK09911] -->|ISR| F1[set I2C1_DATA_READY]
+        I2C3[I2C3 DMA RX MPU9250] -->|ISR| F3[set I2C3_DATA_READY]
+        UARTI[USART6 IDLE] -->|ISR| Q1[Cắt khung; kiểm CRC; push queue_cmd]
+        UARTT[USART6 DMA TX Cplt] -->|ISR| DE0[Clear DE/RE]
+
+- Vai trò ISR: “đặt cờ/đẩy lệnh, việc nặng để main loop làm”, gồm Timer tick, I²C DMA data ready, UART IDLE cắt khung/CRC/queue, và tắt DE/RE sau TX. 
+- DMA/I²C theo cấu hình: I²C1 RX (AK09911) và I²C3 RX (MPU9250) dùng DMA1 stream riêng → đặt cờ “data mới về”. 
+- RS-485 qua USART6: truyền bất đồng bộ; nên kéo DE/RE trước TX, thả sau khi DMA TX complete theo mạch chân bạn đang dùng. 
+============================================================================
+Bảng nhịp (gợi ý)
+- Pipeline cảm biến: 5 ms (200 Hz) → đọc MPU9250 (I²C3/DMA), AK09911 (I²C1/DMA), lọc + hợp nhất + snapshot. 
+- Cập nhật màn hình: 20–50 ms (20–50 Hz) qua SPI1/ST7735. 
+- Khung RS-485: theo nhịp hoặc theo lệnh; USART6 + DMA TX/RX. 
+============================================================================
+Ghi chú triển khai nhanh (không code)
+- INIT: cấu hình SPI1 cho ST7735 (PA5/PA7/PA4, PB0=DC, PB1=RST), I²C1/I²C3 cho hai cảm biến, USART6 + DMA cho RS-485; chuẩn bị buffer/FIFO và queue lệnh. 
+- ISR thuần cờ: tuyệt đối không xử lý nặng trong ISR; mọi tính toán/filter/fusion chạy ở superloop. 
+- Snapshot dùng chung: một bản ghi nhất quán cấp khung → vừa TX RS-485 vừa vẽ LCD, tránh parse lại. 
+

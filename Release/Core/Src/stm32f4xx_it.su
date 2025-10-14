@@ -12,5 +12,5 @@
 ../Core/Src/stm32f4xx_it.c:238:6:TIM2_IRQHandler	0	static
 ../Core/Src/stm32f4xx_it.c:252:6:TIM3_IRQHandler	0	static
 ../Core/Src/stm32f4xx_it.c:266:6:DMA2_Stream1_IRQHandler	0	static
-../Core/Src/stm32f4xx_it.c:280:6:DMA2_Stream3_IRQHandler	0	static
+../Core/Src/stm32f4xx_it.c:280:6:DMA2_Stream2_IRQHandler	0	static
 ../Core/Src/stm32f4xx_it.c:294:6:DMA2_Stream6_IRQHandler	0	static
