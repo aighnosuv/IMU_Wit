@@ -1,8 +1,8 @@
 ../Core/Src/ekf_ahrs.c:6:6:ekf_init	8	static
-../Core/Src/ekf_ahrs.c:144:6:ekf_get_quat	8	static
-../Core/Src/ekf_ahrs.c:152:6:ekf_normalize_quaternion	24	static
+../Core/Src/ekf_ahrs.c:173:6:ekf_get_quat	8	static
+../Core/Src/ekf_ahrs.c:181:6:ekf_normalize_quaternion	24	static
 ../Core/Src/ekf_ahrs.c:36:6:ekf_predict	16	static
-../Core/Src/ekf_ahrs.c:163:7:ekf_get_norm	0	static
-../Core/Src/ekf_ahrs.c:73:6:ekf_update_acc	24	static
-../Core/Src/ekf_ahrs.c:108:6:ekf_update_mag	24	static
-../Core/Src/ekf_ahrs.c:168:6:ekf_reset_covariance	0	static
+../Core/Src/ekf_ahrs.c:192:7:ekf_get_norm	0	static
+../Core/Src/ekf_ahrs.c:73:6:ekf_update_acc	40	static
+../Core/Src/ekf_ahrs.c:114:6:ekf_update_mag	56	static
+../Core/Src/ekf_ahrs.c:197:6:ekf_reset_covariance	0	static

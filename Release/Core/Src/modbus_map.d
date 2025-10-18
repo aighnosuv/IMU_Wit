@@ -1,6 +1,5 @@
 Core/Src/modbus_map.o: ../Core/Src/modbus_map.c ../Core/Inc/modbus_map.h \
- ../Core/Inc/snapshot.h ../Core/Inc/crc16_modbus.h \
- ../Core/Inc/comms_modbus.h \
+ ../Core/Inc/snapshot.h ../Core/Inc/crc16.h ../Core/Inc/comms_modbus.h \
  ../Drivers/STM32F4xx_HAL_Driver/Inc/stm32f4xx_hal.h \
  ../Core/Inc/stm32f4xx_hal_conf.h \
  ../Drivers/STM32F4xx_HAL_Driver/Inc/stm32f4xx_hal_rcc.h \
@@ -34,7 +33,7 @@ Core/Src/modbus_map.o: ../Core/Src/modbus_map.c ../Core/Inc/modbus_map.h \
  ../Drivers/STM32F4xx_HAL_Driver/Inc/stm32f4xx_hal_uart.h
 ../Core/Inc/modbus_map.h:
 ../Core/Inc/snapshot.h:
-../Core/Inc/crc16_modbus.h:
+../Core/Inc/crc16.h:
 ../Core/Inc/comms_modbus.h:
 ../Drivers/STM32F4xx_HAL_Driver/Inc/stm32f4xx_hal.h:
 ../Core/Inc/stm32f4xx_hal_conf.h:

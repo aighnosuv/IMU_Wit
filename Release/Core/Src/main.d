@@ -34,7 +34,10 @@ Core/Src/main.o: ../Core/Src/main.c ../Core/Inc/main.h \
  ../Core/Inc/font12_digits.h ../Core/Inc/mpu9250.h ../Core/Inc/main.h \
  ../Core/Inc/ak09911.h ../Core/Inc/fastdigits.h \
  ../Core/Inc/font16_digits.h ../Core/Inc/font12_digits.h \
- ../Core/Inc/mpu9250.h ../Core/Inc/ak09911.h
+ ../Core/Inc/mpu9250.h ../Core/Inc/ak09911.h ../Core/Inc/madgwick.h \
+ ../Core/Inc/snapshot.h ../Core/Inc/wit_protocol.h \
+ ../Core/Inc/user_config.h ../Core/Inc/snapshot.h ../Core/Inc/crc16.h \
+ ../Core/Inc/modbus_slave.h ../Core/Inc/user_config.h ../Core/Inc/crc16.h
 ../Core/Inc/main.h:
 ../Drivers/STM32F4xx_HAL_Driver/Inc/stm32f4xx_hal.h:
 ../Core/Inc/stm32f4xx_hal_conf.h:
@@ -78,3 +81,12 @@ Core/Src/main.o: ../Core/Src/main.c ../Core/Inc/main.h \
 ../Core/Inc/font12_digits.h:
 ../Core/Inc/mpu9250.h:
 ../Core/Inc/ak09911.h:
+../Core/Inc/madgwick.h:
+../Core/Inc/snapshot.h:
+../Core/Inc/wit_protocol.h:
+../Core/Inc/user_config.h:
+../Core/Inc/snapshot.h:
+../Core/Inc/crc16.h:
+../Core/Inc/modbus_slave.h:
+../Core/Inc/user_config.h:
+../Core/Inc/crc16.h:

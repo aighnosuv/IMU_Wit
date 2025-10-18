@@ -1,0 +1,11 @@
+../Core/Src/wm_proto.c:26:10:WM_CRC16	3
+../Core/Src/wm_proto.c:42:6:WM_Init	1
+../Core/Src/wm_proto.c:53:6:WM_IsUnlocked	1
+../Core/Src/wm_proto.c:58:6:WM_CheckUnlockTimeout	3
+../Core/Src/wm_proto.c:68:6:WM_UpdateSensorData	2
+../Core/Src/wm_proto.c:73:10:WM_ReadRegisters	36
+../Core/Src/wm_proto.c:158:6:WM_WriteRegister	17
+../Core/Src/wm_proto.c:217:6:WM_ProcessFrame	9
+../Core/Src/wm_proto.c:277:6:WM_Service	1
+../Core/Src/wm_proto.c:286:6:WM_ProcessRxBytes	7
+../Core/Src/wm_proto.c:328:6:WM_ResetRxAssembler	1

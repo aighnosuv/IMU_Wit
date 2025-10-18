@@ -1,0 +1,4 @@
+../Core/Src/crc16.c:39:10:crc16_modbus	8	static
+../Core/Src/crc16.c:50:9:wit_sum10	0	static
+../Core/Src/crc16.c:58:10:crc16_append_modbus	16	static
+../Core/Src/crc16.c:68:6:crc16_verify_modbus	16	static

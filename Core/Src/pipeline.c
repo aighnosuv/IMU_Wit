@@ -4,6 +4,7 @@
 #include "ekf_ahrs.h"
 #include "snapshot.h"
 #include "comms_modbus.h"
+#include "modbus_map.h"
 #include "main.h"
 #include <math.h>
 #include <string.h>
@@ -103,14 +104,15 @@ void Step_Filter(void) {
     // Get current sensor data
     mpu9250_data_t *mpu = (ping_pong_flag) ? &mpu_data_pong : &mpu_data_ping;
     
-    // Convert raw data to Q15 (assuming ±16g, ±2000dps ranges)
-    q15_t ax_q15 = accel_raw_to_q15((int16_t)(mpu->accel_x * 2048), 16.0f);
-    q15_t ay_q15 = accel_raw_to_q15((int16_t)(mpu->accel_y * 2048), 16.0f);
-    q15_t az_q15 = accel_raw_to_q15((int16_t)(mpu->accel_z * 2048), 16.0f);
+    // Convert raw data to Q15 (assuming ±2g, ±250dps ranges)
+    // MPU9250 default: accel = g units, gyro = dps units 
+    q15_t ax_q15 = accel_raw_to_q15((int16_t)(mpu->accel_x * 16384), 2.0f);  // ±2g scale
+    q15_t ay_q15 = accel_raw_to_q15((int16_t)(mpu->accel_y * 16384), 2.0f);
+    q15_t az_q15 = accel_raw_to_q15((int16_t)(mpu->accel_z * 16384), 2.0f);
     
-    q15_t gx_q15 = gyro_raw_to_q15((int16_t)(mpu->gyro_x * 16.384f), 2000.0f);
-    q15_t gy_q15 = gyro_raw_to_q15((int16_t)(mpu->gyro_y * 16.384f), 2000.0f);
-    q15_t gz_q15 = gyro_raw_to_q15((int16_t)(mpu->gyro_z * 16.384f), 2000.0f);
+    q15_t gx_q15 = gyro_raw_to_q15((int16_t)(mpu->gyro_x * 131.0f), 250.0f);  // ±250dps scale  
+    q15_t gy_q15 = gyro_raw_to_q15((int16_t)(mpu->gyro_y * 131.0f), 250.0f);
+    q15_t gz_q15 = gyro_raw_to_q15((int16_t)(mpu->gyro_z * 131.0f), 250.0f);
     
     // Apply IIR filtering (α = 0.95 for gyro, α = 0.9 for accel)
     q15_t alpha_gyro = float_to_q15(0.95f);
@@ -141,13 +143,14 @@ void Step_EKF(void) {
     if (!sensor_ready) return;
     
     // Convert filtered Q15 back to float for EKF
-    float ax = q15_to_float(acc_filtered[0]) * 16.0f;   // Convert to g
-    float ay = q15_to_float(acc_filtered[1]) * 16.0f;
-    float az = q15_to_float(acc_filtered[2]) * 16.0f;
+    // Q15 range is -1 to +1, so multiply by full scale range
+    float ax = q15_to_float(acc_filtered[0]) * 2.0f;    // ±2g scale
+    float ay = q15_to_float(acc_filtered[1]) * 2.0f;
+    float az = q15_to_float(acc_filtered[2]) * 2.0f;
     
-    float gx = q15_to_float(gyro_filtered[0]) * 2000.0f; // Convert to dps
-    float gy = q15_to_float(gyro_filtered[1]) * 2000.0f;
-    float gz = q15_to_float(gyro_filtered[2]) * 2000.0f;
+    float gx = q15_to_float(gyro_filtered[0]) * 250.0f; // ±250dps scale
+    float gy = q15_to_float(gyro_filtered[1]) * 250.0f;
+    float gz = q15_to_float(gyro_filtered[2]) * 250.0f;
     
     // Convert dps to rad/s
     gx *= (M_PI / 180.0f);
@@ -174,24 +177,32 @@ void Step_Euler(void) {
     float q0, q1, q2, q3;
     ekf_get_quat(&ekf, &q0, &q1, &q2, &q3);
     
-    // Convert quaternion to Euler angles (ZYX convention)
-    // Roll (rotation about X-axis)
+    // Convert quaternion to Euler angles (ZYX Tait-Bryan convention)
+    // Roll (rotation about X-axis) - range [-π, π]
     float sinr_cosp = 2.0f * (q0 * q1 + q2 * q3);
     float cosr_cosp = 1.0f - 2.0f * (q1 * q1 + q2 * q2);
     euler_angles[0] = atan2f(sinr_cosp, cosr_cosp);
     
-    // Pitch (rotation about Y-axis)
+    // Pitch (rotation about Y-axis) - range [-π/2, π/2] 
     float sinp = 2.0f * (q0 * q2 - q3 * q1);
     if (fabsf(sinp) >= 1.0f) {
-        euler_angles[1] = copysignf(M_PI / 2.0f, sinp); // Use 90 degrees if out of range
+        euler_angles[1] = copysignf(M_PI / 2.0f, sinp); // Use ±90 degrees if out of range
     } else {
         euler_angles[1] = asinf(sinp);
     }
     
-    // Yaw (rotation about Z-axis)
+    // Yaw (rotation about Z-axis) - range [-π, π]
     float siny_cosp = 2.0f * (q0 * q3 + q1 * q2);
     float cosy_cosp = 1.0f - 2.0f * (q2 * q2 + q3 * q3);
     euler_angles[2] = atan2f(siny_cosp, cosy_cosp);
+    
+    // Clamp angles to reasonable ranges for display
+    // Roll: ±180°, Pitch: ±90°, Yaw: ±180°
+    if (euler_angles[0] > M_PI) euler_angles[0] -= 2.0f * M_PI;
+    if (euler_angles[0] < -M_PI) euler_angles[0] += 2.0f * M_PI;
+    
+    if (euler_angles[2] > M_PI) euler_angles[2] -= 2.0f * M_PI;
+    if (euler_angles[2] < -M_PI) euler_angles[2] += 2.0f * M_PI;
 }
 
 void Step_Snapshot(void) {
@@ -242,6 +253,9 @@ void Step_Snapshot(void) {
     
     // Publish snapshot
     snapshot_publish(&snap);
+    
+    // Update Modbus register map from snapshot
+    modbus_map_fill_from_snapshot(&snap);
 }
 
 void Step_CommandExec(void) {
@@ -295,22 +309,6 @@ void Pipeline_ClearMagFresh(void) {
     mag_fresh = false;
 }
 
-// Combined timer interrupt handler for both TIM2 and TIM3
-void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim) {
-    if (htim->Instance == TIM2) {
-        // TIM2: 200Hz pipeline execution
-        tick_count++;
-        
-        // Execute pipeline steps
-        Step_Acq();
-        Step_Filter();
-        Step_EKF();
-        Step_Euler();
-        Step_Snapshot();
-        Step_CommandExec();
-    }
-    else if (htim->Instance == TIM3) {
-        // TIM3: 50Hz RS485 communication task
-        RS485_Task_50_100Hz();
-    }
-}
+// NOTE: HAL_TIM_PeriodElapsedCallback has been moved to main.c for timer flag scheduler
+// The new scheduler approach uses flags set in timer callback and processed in main loop
+// This provides better real-time performance and eliminates ISR execution delays

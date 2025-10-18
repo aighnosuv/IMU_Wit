@@ -1,8 +1,0 @@
-../Core/Src/dwt_time.c:8:6:DWT_Init	8	static
-../Core/Src/dwt_time.c:26:10:DWT_GetMicros	16	static
-../Core/Src/dwt_time.c:33:6:DWT_DelayMicros	24	static
-../Core/Src/dwt_time.c:48:10:DWT_GetCycleCount	4	static
-../Core/Src/dwt_time.c:53:6:DWT_StartMeasure	4	static
-../Core/Src/dwt_time.c:58:10:DWT_EndMeasure	16	static
-../Core/Src/dwt_time.c:67:10:DWT_GetCPUFreq	4	static
-../Core/Src/dwt_time.c:71:6:DWT_IsInitialized	4	static

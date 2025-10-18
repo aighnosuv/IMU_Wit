@@ -1,0 +1,17 @@
+../Core/Src/modbus_slave.c:633:13:mb_reset_rx	0	static
+../Core/Src/modbus_slave.c:603:13:mb_send_exception	16	static
+../Core/Src/modbus_slave.c:60:6:MB_SetCallbacks	0	static
+../Core/Src/modbus_slave.c:160:6:MB_UpdateCache	8	static
+../Core/Src/modbus_slave.c:41:6:MB_Init	16	static
+../Core/Src/modbus_slave.c:171:6:MB_ReadRegister	16	static
+../Core/Src/modbus_slave.c:349:6:MB_WriteRegister	16	static
+../Core/Src/modbus_slave.c:392:6:MB_GetStats	8	static
+../Core/Src/modbus_slave.c:400:6:MB_Reset	0	static
+../Core/Src/modbus_slave.c:411:6:MB_SetSlaveAddress	0	static
+../Core/Src/modbus_slave.c:422:6:MB_ValidateCRC	8	static
+../Core/Src/modbus_slave.c:468:13:mb_process_frame.constprop	32	static
+../Core/Src/modbus_slave.c:144:6:MB_HandleTimeout	0	static
+../Core/Src/modbus_slave.c:67:6:MB_ProcessByte	16	static
+../Core/Src/modbus_slave.c:429:10:MB_CalculateCRC	0	static
+../Core/Src/modbus_slave.c:433:6:MB_IsValidRegister	0	static
+../Core/Src/modbus_slave.c:441:13:MB_GetRegisterName	0	static

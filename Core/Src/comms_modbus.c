@@ -1,9 +1,10 @@
 #include "comms_modbus.h"
 #include "rs485.h"
-#include "crc16_modbus.h"
+#include "crc16.h"
 #include "modbus_map.h"
 #include "snapshot.h"
 #include "main.h"
+#include "wm_proto.h"
 #include <string.h>
 
 // External TIM handle for 50Hz task
@@ -16,20 +17,15 @@ static volatile uint8_t cmdq_head = 0;
 static volatile uint8_t cmdq_tail = 0;
 
 // Communication state
-static uint8_t modbus_address = 0x50;  // Default address
 static volatile uint32_t frame_count = 0;
 static volatile uint32_t error_count = 0;
 static volatile uint8_t last_error = 0;
 
 // Processing buffers
 static uint8_t rx_frame_buffer[64];
-static uint8_t tx_response_buffer[256];
 
 // Internal functions
-static void process_modbus_frame(uint8_t *frame, uint16_t length);
-static bool handle_read_holding_registers(uint8_t *frame, uint16_t length);
-static bool handle_write_single_register(uint8_t *frame, uint16_t length);
-static void send_error_response(uint8_t function_code, uint8_t error_code);
+// NOTE: Original Modbus functions removed - now using WitMotion protocol via wm_proto.c
 
 void Comms_Init(void) {
     // Initialize RS485 layer
@@ -51,132 +47,24 @@ void Comms_Init(void) {
 }
 
 void RS485_Task_50_100Hz(void) {
-    // Update Modbus register map with latest snapshot
-    modbus_map_fill_from_snapshot(snap_rd);
-    
     // Check for received frames
     uint16_t received_bytes = RS485_GetReceivedData(rx_frame_buffer, sizeof(rx_frame_buffer));
     
-    if (received_bytes >= 4) {  // Minimum Modbus frame: addr + func + data + CRC (4 bytes)
-        process_modbus_frame(rx_frame_buffer, received_bytes);
-        frame_count++;
+    if (received_bytes >= 8) {  // Minimum WitMotion frame: ID + FC + ADDR(2) + DATA(2) + CRC(2) = 8 bytes
+        // Process frame with WitMotion protocol
+        if (WM_ProcessFrame(rx_frame_buffer, received_bytes)) {
+            frame_count++;
+        } else {
+            error_count++;
+        }
     }
 }
 
-static void process_modbus_frame(uint8_t *frame, uint16_t length) {
-    // Check minimum frame length
-    if (length < 4) {
-        error_count++;
-        last_error = MODBUS_ERROR_ILLEGAL_DATA;
-        return;
-    }
-    
-    // Verify CRC
-    if (!crc16_modbus_check(frame, length)) {
-        error_count++;
-        last_error = MODBUS_ERROR_ILLEGAL_DATA;
-        return;
-    }
-    
-    // Check address (0x00 = broadcast, or our address)
-    uint8_t addr = frame[0];
-    if (addr != 0x00 && addr != modbus_address) {
-        return;  // Not for us, ignore silently
-    }
-    
-    // Process by function code
-    uint8_t function_code = frame[1];
-    bool success = false;
-    
-    switch (function_code) {
-        case MODBUS_FUNC_READ_HOLDING:
-            success = handle_read_holding_registers(frame, length);
-            break;
-            
-        case MODBUS_FUNC_WRITE_SINGLE:
-            success = handle_write_single_register(frame, length);
-            break;
-            
-        default:
-            send_error_response(function_code, MODBUS_ERROR_ILLEGAL_FUNC);
-            return;
-    }
-    
-    if (!success) {
-        error_count++;
-    }
-}
 
-static bool handle_read_holding_registers(uint8_t *frame, uint16_t length) {
-    if (length != 8) {  // addr + func + start_hi + start_lo + count_hi + count_lo + crc_lo + crc_hi
-        send_error_response(MODBUS_FUNC_READ_HOLDING, MODBUS_ERROR_ILLEGAL_DATA);
-        return false;
-    }
-    
-    // Extract parameters
-    uint16_t start_addr = ((uint16_t)frame[2] << 8) | frame[3];
-    uint16_t reg_count = ((uint16_t)frame[4] << 8) | frame[5];
-    
-    // Validate parameters
-    if (reg_count == 0 || reg_count > 125) {
-        send_error_response(MODBUS_FUNC_READ_HOLDING, MODBUS_ERROR_ILLEGAL_DATA);
-        return false;
-    }
-    
-    // Read from register map
-    uint8_t data_bytes[250];  // Max 125 registers * 2 bytes
-    uint8_t data_length;
-    
-    if (!modbus_map_read(start_addr, reg_count, data_bytes, &data_length)) {
-        send_error_response(MODBUS_FUNC_READ_HOLDING, MODBUS_ERROR_ILLEGAL_ADDR);
-        return false;
-    }
-    
-    // Build response frame
-    tx_response_buffer[0] = frame[0];                    // Address
-    tx_response_buffer[1] = MODBUS_FUNC_READ_HOLDING;    // Function
-    tx_response_buffer[2] = data_length;                 // Byte count
-    
-    memcpy(&tx_response_buffer[3], data_bytes, data_length);
-    
-    // Add CRC
-    uint16_t frame_length = 3 + data_length;
-    crc16_modbus_append(tx_response_buffer, frame_length);
-    
-    // Transmit response
-    return RS485_Transmit(tx_response_buffer, frame_length + 2);
-}
 
-static bool handle_write_single_register(uint8_t *frame, uint16_t length) {
-    if (length != 8) {  // addr + func + reg_hi + reg_lo + val_hi + val_lo + crc_lo + crc_hi
-        send_error_response(MODBUS_FUNC_WRITE_SINGLE, MODBUS_ERROR_ILLEGAL_DATA);
-        return false;
-    }
-    
-    // Extract parameters
-    uint16_t reg_addr = ((uint16_t)frame[2] << 8) | frame[3];
-    uint16_t reg_value = ((uint16_t)frame[4] << 8) | frame[5];
-    
-    // Write to register map
-    if (!modbus_map_write(reg_addr, reg_value)) {
-        send_error_response(MODBUS_FUNC_WRITE_SINGLE, MODBUS_ERROR_ILLEGAL_ADDR);
-        return false;
-    }
-    
-    // Echo the request as response (standard Modbus behavior)
-    return RS485_Transmit(frame, length);
-}
-
-static void send_error_response(uint8_t function_code, uint8_t error_code) {
-    tx_response_buffer[0] = modbus_address;
-    tx_response_buffer[1] = function_code | 0x80;  // Set error bit
-    tx_response_buffer[2] = error_code;
-    
-    crc16_modbus_append(tx_response_buffer, 3);
-    RS485_Transmit(tx_response_buffer, 5);
-    
-    last_error = error_code;
-}
+// NOTE: Original Modbus protocol functions removed
+// System now uses WitMotion protocol implementation in wm_proto.c
+// for better PC software compatibility
 
 // Command queue functions
 bool cmdq_push(command_t cmd) {

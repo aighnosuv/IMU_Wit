@@ -1,2 +1,8 @@
-../Core/Src/snapshot.c:11:6:snapshot_init	1
-../Core/Src/snapshot.c:21:6:snapshot_publish	2
+../Core/Src/snapshot.c:64:6:SNAP_Init	1
+../Core/Src/snapshot.c:179:10:SNAP_BeginRead	1
+../Core/Src/snapshot.c:187:6:SNAP_EndRead	1
+../Core/Src/snapshot.c:192:10:SNAP_GetTickCounter	1
+../Core/Src/snapshot.c:196:6:SNAP_SetTestData	6
+../Core/Src/snapshot.c:235:6:snapshot_init	1
+../Core/Src/snapshot.c:239:6:snapshot_publish	1
+../Core/Src/snapshot.c:74:6:SNAP_UpdateFromSensors	1

@@ -34,7 +34,7 @@ Core/Src/pipeline.o: ../Core/Src/pipeline.c ../Core/Inc/pipeline.h \
  ../Core/Inc/fastdigits.h ../Core/Inc/font16_digits.h \
  ../Core/Inc/font12_digits.h ../Core/Inc/ak09911.h ../Core/Inc/fsm.h \
  ../Core/Inc/filter_q15.h ../Core/Inc/ekf_ahrs.h ../Core/Inc/snapshot.h \
- ../Core/Inc/comms_modbus.h ../Core/Inc/main.h
+ ../Core/Inc/comms_modbus.h ../Core/Inc/modbus_map.h ../Core/Inc/main.h
 ../Core/Inc/pipeline.h:
 ../Core/Inc/snapshot.h:
 ../Core/Inc/mpu9250.h:
@@ -79,4 +79,5 @@ Core/Src/pipeline.o: ../Core/Src/pipeline.c ../Core/Inc/pipeline.h \
 ../Core/Inc/ekf_ahrs.h:
 ../Core/Inc/snapshot.h:
 ../Core/Inc/comms_modbus.h:
+../Core/Inc/modbus_map.h:
 ../Core/Inc/main.h:

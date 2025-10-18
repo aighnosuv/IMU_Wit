@@ -32,7 +32,8 @@ Core/Src/stm32f4xx_it.o: ../Core/Src/stm32f4xx_it.c ../Core/Inc/main.h \
  ../Drivers/STM32F4xx_HAL_Driver/Inc/stm32f4xx_hal_uart.h \
  ../Core/Inc/fastdigits.h ../Core/Inc/font16_digits.h \
  ../Core/Inc/font12_digits.h ../Core/Inc/mpu9250.h ../Core/Inc/main.h \
- ../Core/Inc/ak09911.h ../Core/Inc/stm32f4xx_it.h
+ ../Core/Inc/ak09911.h ../Core/Inc/stm32f4xx_it.h \
+ ../Core/Inc/comms_modbus.h
 ../Core/Inc/main.h:
 ../Drivers/STM32F4xx_HAL_Driver/Inc/stm32f4xx_hal.h:
 ../Core/Inc/stm32f4xx_hal_conf.h:
@@ -72,3 +73,4 @@ Core/Src/stm32f4xx_it.o: ../Core/Src/stm32f4xx_it.c ../Core/Inc/main.h \
 ../Core/Inc/main.h:
 ../Core/Inc/ak09911.h:
 ../Core/Inc/stm32f4xx_it.h:
+../Core/Inc/comms_modbus.h:

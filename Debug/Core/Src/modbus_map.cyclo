@@ -1,7 +1,0 @@
-../Core/Src/modbus_map.c:16:6:modbus_map_init	1
-../Core/Src/modbus_map.c:24:6:modbus_map_fill_from_snapshot	2
-../Core/Src/modbus_map.c:64:6:modbus_map_read	10
-../Core/Src/modbus_map.c:90:6:modbus_map_write	17
-../Core/Src/modbus_map.c:159:10:modbus_map_get_read_count	1
-../Core/Src/modbus_map.c:163:10:modbus_map_get_write_count	1
-../Core/Src/modbus_map.c:167:6:modbus_map_is_unlocked	3

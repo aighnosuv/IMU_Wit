@@ -82,8 +82,9 @@ void ekf_update_acc(ekf_t *e, float ax, float ay, float az) {
     az /= norm;
     
     // Expected gravity vector in body frame (from current quaternion)
+    // Gravity in earth frame is [0, 0, -1], rotate to body frame
     float gx_exp = 2.0f * (e->q1*e->q3 - e->q0*e->q2);
-    float gy_exp = 2.0f * (e->q0*e->q1 + e->q2*e->q3);
+    float gy_exp = 2.0f * (e->q2*e->q3 + e->q0*e->q1);
     float gz_exp = e->q0*e->q0 - e->q1*e->q1 - e->q2*e->q2 + e->q3*e->q3;
     
     // Measurement residual
@@ -91,14 +92,19 @@ void ekf_update_acc(ekf_t *e, float ax, float ay, float az) {
     float ry = ay - gy_exp;
     float rz = az - gz_exp;
     
-    // Simplified Kalman gain (fixed value for stability)
-    float K = 0.1f;
+    // Simplified Kalman gain (smaller for stability)
+    float K = 0.02f;  // Reduced from 0.1 to prevent oscillation
     
-    // Update quaternion (simplified)
-    e->q0 += K * (rx * (-e->q2) + ry * e->q1 + rz * e->q0);
-    e->q1 += K * (rx * e->q3 + ry * e->q0 + rz * (-e->q1));
-    e->q2 += K * (rx * (-e->q0) + ry * e->q3 + rz * (-e->q2));
-    e->q3 += K * (rx * e->q1 + ry * (-e->q2) + rz * (-e->q3));
+    // Update quaternion using error quaternion method
+    // Cross product: err_q = 0.5 * K * [0, rx, ry, rz] ⊗ q_current
+    float err_norm = sqrtf(rx*rx + ry*ry + rz*rz);
+    if (err_norm > 0.01f) {  // Only update if error is significant
+        float scale = K * 0.5f;
+        e->q0 += scale * (- e->q1*rx - e->q2*ry - e->q3*rz);
+        e->q1 += scale * (  e->q0*rx - e->q3*ry + e->q2*rz);
+        e->q2 += scale * (  e->q3*rx + e->q0*ry - e->q1*rz);
+        e->q3 += scale * (- e->q2*rx + e->q1*ry + e->q0*rz);
+    }
     
     ekf_normalize_quaternion(e);
     e->acc_update_count++;
@@ -116,25 +122,48 @@ void ekf_update_mag(ekf_t *e, float mx, float my, float mz) {
     my /= norm;
     mz /= norm;
     
-    // Expected magnetic field vector in body frame
-    // Assuming magnetic field points north in earth frame: [1, 0, 0]
+    // Project magnetic field to horizontal plane to get yaw reference
+    // First, get current gravity vector
+    float gx = 2.0f * (e->q1*e->q3 - e->q0*e->q2);
+    float gy = 2.0f * (e->q2*e->q3 + e->q0*e->q1);
+    float gz = e->q0*e->q0 - e->q1*e->q1 - e->q2*e->q2 + e->q3*e->q3;
+    
+    // Remove vertical component from magnetometer reading
+    float dot = mx*gx + my*gy + mz*gz;
+    float hx = mx - dot*gx;
+    float hy = my - dot*gy;
+    float hz = mz - dot*gz;
+    
+    // Normalize horizontal magnetic field
+    float h_norm = sqrtf(hx*hx + hy*hy + hz*hz);
+    if (h_norm < 0.1f) return;  // Skip if too weak
+    
+    hx /= h_norm;
+    hy /= h_norm; 
+    hz /= h_norm;
+    
+    // Expected horizontal magnetic field (assuming north = [1,0,0] in earth frame)
     float bx_exp = e->q0*e->q0 + e->q1*e->q1 - e->q2*e->q2 - e->q3*e->q3;
-    float by_exp = 2.0f * (e->q1*e->q2 + e->q0*e->q3);
-    float bz_exp = 2.0f * (e->q1*e->q3 - e->q0*e->q2);
+    float by_exp = 2.0f * (e->q1*e->q2 - e->q0*e->q3);  // Corrected sign
+    // Note: bz_exp not needed since we ignore vertical component
     
-    // Measurement residual
-    float rx = mx - bx_exp;
-    float ry = my - by_exp;
-    float rz = mz - bz_exp;
+    // Measurement residual (only use horizontal components)
+    float rx = hx - bx_exp;
+    float ry = hy - by_exp;
+    float rz = 0.0f;  // Ignore vertical component
     
-    // Simplified Kalman gain (smaller than accelerometer)
-    float K = 0.05f;
+    // Smaller Kalman gain for magnetometer
+    float K = 0.01f;  // Very conservative
     
-    // Update quaternion (simplified)
-    e->q0 += K * (rx * e->q0 + ry * (-e->q3) + rz * e->q2);
-    e->q1 += K * (rx * e->q1 + ry * e->q2 + rz * e->q3);
-    e->q2 += K * (rx * (-e->q2) + ry * e->q1 + rz * (-e->q0));
-    e->q3 += K * (rx * (-e->q3) + ry * (-e->q0) + rz * e->q1);
+    // Update quaternion using cross-product error method
+    float err_norm = sqrtf(rx*rx + ry*ry + rz*rz);
+    if (err_norm > 0.005f) {  // Only update if error is significant
+        float scale = K * 0.5f;
+        e->q0 += scale * (- e->q1*rx - e->q2*ry - e->q3*rz);
+        e->q1 += scale * (  e->q0*rx - e->q3*ry + e->q2*rz);
+        e->q2 += scale * (  e->q3*rx + e->q0*ry - e->q1*rz);
+        e->q3 += scale * (- e->q2*rx + e->q1*ry + e->q0*rz);
+    }
     
     ekf_normalize_quaternion(e);
     e->mag_update_count++;

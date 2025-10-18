@@ -1,0 +1,17 @@
+../Core/Src/modbus_slave.c:633:13:mb_reset_rx	2
+../Core/Src/modbus_slave.c:603:13:mb_send_exception	4
+../Core/Src/modbus_slave.c:60:6:MB_SetCallbacks	2
+../Core/Src/modbus_slave.c:160:6:MB_UpdateCache	2
+../Core/Src/modbus_slave.c:41:6:MB_Init	2
+../Core/Src/modbus_slave.c:171:6:MB_ReadRegister	77
+../Core/Src/modbus_slave.c:349:6:MB_WriteRegister	12
+../Core/Src/modbus_slave.c:392:6:MB_GetStats	5
+../Core/Src/modbus_slave.c:400:6:MB_Reset	2
+../Core/Src/modbus_slave.c:411:6:MB_SetSlaveAddress	3
+../Core/Src/modbus_slave.c:422:6:MB_ValidateCRC	2
+../Core/Src/modbus_slave.c:468:13:mb_process_frame.constprop	22
+../Core/Src/modbus_slave.c:144:6:MB_HandleTimeout	4
+../Core/Src/modbus_slave.c:67:6:MB_ProcessByte	12
+../Core/Src/modbus_slave.c:429:10:MB_CalculateCRC	1
+../Core/Src/modbus_slave.c:433:6:MB_IsValidRegister	1
+../Core/Src/modbus_slave.c:441:13:MB_GetRegisterName	2

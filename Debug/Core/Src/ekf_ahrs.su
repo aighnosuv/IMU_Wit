@@ -1,8 +1,0 @@
-../Core/Src/ekf_ahrs.c:6:6:ekf_init	16	static
-../Core/Src/ekf_ahrs.c:36:6:ekf_predict	64	static
-../Core/Src/ekf_ahrs.c:73:6:ekf_update_acc	56	static
-../Core/Src/ekf_ahrs.c:108:6:ekf_update_mag	56	static
-../Core/Src/ekf_ahrs.c:144:6:ekf_get_quat	24	static
-../Core/Src/ekf_ahrs.c:152:6:ekf_normalize_quaternion	24	static
-../Core/Src/ekf_ahrs.c:163:7:ekf_get_norm	24	static
-../Core/Src/ekf_ahrs.c:168:6:ekf_reset_covariance	16	static

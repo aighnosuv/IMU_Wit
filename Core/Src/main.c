@@ -26,7 +26,14 @@
 #include "font12_digits.h"
 #include "mpu9250.h"
 #include "ak09911.h"
+#include "madgwick.h"
+#include "snapshot.h"
+#include "wit_protocol.h"
+#include "modbus_slave.h"
+#include "user_config.h"
+#include "crc16.h"
 #include <math.h>
+#include <string.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -37,6 +44,10 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
+
+// Communication protocol device addresses
+#define DEVICE_ADDRESS      0x50    // WitMotion device address
+#define MODBUS_SLAVE_ADDR   0x50    // Modbus slave address (same as WIT)
 
 /* USER CODE END PD */
 
@@ -57,31 +68,54 @@ DMA_HandleTypeDef hdma_spi1_tx;
 TIM_HandleTypeDef htim2;
 TIM_HandleTypeDef htim3;
 
-UART_HandleTypeDef huart6;
-DMA_HandleTypeDef hdma_usart6_rx;
-DMA_HandleTypeDef hdma_usart6_tx;
+UART_HandleTypeDef huart1;
+UART_HandleTypeDef huart6;  // Keep declaration for compatibility
+DMA_HandleTypeDef hdma_usart1_rx;
+DMA_HandleTypeDef hdma_usart1_tx;
 
 /* USER CODE BEGIN PV */
-// Real sensor data structures
+//=============================================================================
+// SYSTEM CONTROL FLAGS
+//=============================================================================
+volatile bool flag_sense = false;  // 100-200 Hz - sensor read + filter
+volatile bool flag_ui = false;     // 25-50 Hz - UI update
+volatile bool flag_comm = false;   // RS485 communication processing
+
+//=============================================================================
+// SENSOR SYSTEM
+//=============================================================================
 static mpu9250_data_t mpu_data;
 static ak09911_t ak_device;
 static ak09911_data_t ak_data;
+static madgwick_t madgwick_filter;
+static uint32_t quat_update_count = 0;
 
-// Sensor data for display (compatible with fastdigits)
+// Display compatibility structures
 static FD_Sensor_Data_t sensor_data;
 static FD_Quaternion_Data_t quat_data;
 
-// Simple quaternion filter variables
-static float q0 = 1.0f, q1 = 0.0f, q2 = 0.0f, q3 = 0.0f;
-static float beta = 0.3f; // 2 * proportional gain (Madgwick filter parameter) - increased for faster response
-static uint32_t quat_update_count = 0; // Debug counter
+//=============================================================================
+// COMMUNICATION PROTOCOLS
+//=============================================================================
+static wit_protocol_t wit_protocol;
+static mb_slave_t modbus_slave;
 
-// State Machine definitions
+// RS485 buffers and control
+static uint8_t rs485_rx_buffer[256];
+static uint8_t rs485_tx_buffer[256]; 
+static volatile uint16_t rs485_rx_head = 0;
+static volatile uint16_t rs485_rx_tail = 0;
+static volatile bool rs485_tx_busy = false;
+
+//=============================================================================
+// SYSTEM STATE MACHINE
+//=============================================================================
 typedef enum {
     STATE_INIT,
     STATE_READ_SENSORS,
     STATE_PROCESS_DATA,
     STATE_UPDATE_DISPLAY,
+    STATE_COMMUNICATIONS,
     STATE_IDLE,
     STATE_ERROR
 } SystemState_t;
@@ -101,21 +135,75 @@ static void MX_I2C1_Init(void);
 static void MX_I2C3_Init(void);
 static void MX_TIM2_Init(void);
 static void MX_TIM3_Init(void);
-static void MX_USART6_UART_Init(void);
+static void MX_USART1_UART_Init(void);
+// MX_USART6_UART_Init removed (no longer using UART6)
 /* USER CODE BEGIN PFP */
+//=============================================================================
+// HARDWARE INITIALIZATION
+//=============================================================================
 static void Init_Display(void);
 static void Init_Sensors(void);
-static void Update_Sensor_Data(void);
-static void Update_Quaternion(float ax, float ay, float az, float gx, float gy, float gz, float mx, float my, float mz, float dt);
-static void StateMachine_Process(void);
-static void Handle_Sensor_Errors(void);
+static void Init_Communications(void);
 static void ST7735_Init(void);
 static void ST7735_WriteCommand(uint8_t cmd);
 static void ST7735_WriteData(uint8_t* data, uint16_t len);
+
+//=============================================================================
+// SENSOR PROCESSING
+//=============================================================================
+static void Update_Quaternion_Madgwick(float ax, float ay, float az, float gx, float gy, float gz, float mx, float my, float mz);
+static void SENSE_ReadAll(void);
+static void FILTER_Update(void);
+static void Process_Sensor_Data(void);
+
+//=============================================================================
+// COMMUNICATION SYSTEM  
+//=============================================================================
+static void Process_Communications(void);
+static bool RS485_SendData(const uint8_t* data, uint16_t len);
+static void RS485_ProcessReceivedData(void);
+static void WIT_StreamCallback(uint8_t id, const uint8_t* data, uint8_t len);
+static void WIT_CommandCallback(uint8_t addr, uint8_t func, uint8_t len, const uint8_t* data);
+
+//=============================================================================
+// DISPLAY AND UI
+//=============================================================================
+static void UI_PushDirtyRects(void);
+static void Update_Display_Data(void);
+
+//=============================================================================
+// SYSTEM STATE MACHINE
+//=============================================================================
+static void StateMachine_Process(void);
+static void Handle_Sensor_Errors(void);
+
+//=============================================================================
+// UART/DMA CALLBACKS
+//=============================================================================
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart);
+void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart);
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart);
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+
+//=============================================================================
+// TIMER CALLBACKS - SYSTEM SCHEDULER
+//=============================================================================
+
+void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
+{
+  if (htim->Instance == TIM2) {
+    // TIM2: 100-200 Hz - sensor reading, filtering, and protocol streaming
+    flag_sense = true;
+    flag_comm = true;  // Process communications at sensor rate
+  } 
+  else if (htim->Instance == TIM3) {
+    // TIM3: 25-50 Hz - UI update
+    flag_ui = true;
+  }
+}
 
 /**
  * @brief Initialize ST7735 LCD
@@ -164,6 +252,190 @@ static void ST7735_WriteData(uint8_t* data, uint16_t len) {
     FD_DC_DATA();
     HAL_SPI_Transmit(&hspi1, data, len, HAL_MAX_DELAY);
     FD_CS_HIGH();
+}
+
+//=============================================================================
+// COMMUNICATION SYSTEM IMPLEMENTATION  
+//=============================================================================
+
+/**
+ * @brief Initialize communication protocols
+ */
+static void Init_Communications(void) {
+    // Initialize snapshot system
+    SNAP_Init();
+    
+    // Initialize WitMotion protocol
+    WIT_Init(&wit_protocol, DEVICE_ADDRESS, RS485_SendData);
+    WIT_SetCallbacks(&wit_protocol, WIT_StreamCallback, WIT_CommandCallback);
+    WIT_SetStreamConfig(&wit_protocol, WIT_RATE_100HZ, true);
+    
+    // Initialize Modbus RTU slave 
+    MB_Init(&modbus_slave, MODBUS_SLAVE_ADDR, RS485_SendData);
+    
+    // Start UART reception with circular buffer
+    HAL_UART_Receive_IT(&RS485_UART, &rs485_rx_buffer[0], 1);
+}
+
+/**
+ * @brief RS485 send data function (callback for protocols)
+ */
+static bool RS485_SendData(const uint8_t* data, uint16_t len) {
+    if (!data || len == 0 || rs485_tx_busy) return false;
+    
+    // Enable transmit mode (DE/RE high)
+    HAL_GPIO_WritePin(RS485_DE_RE_GPIO_Port, RS485_DE_RE_Pin, GPIO_PIN_SET);
+    
+    // Copy data to TX buffer
+    if (len <= sizeof(rs485_tx_buffer)) {
+        memcpy(rs485_tx_buffer, data, len);
+        rs485_tx_busy = true;
+        
+        // Send data via DMA
+        if (HAL_UART_Transmit_DMA(&RS485_UART, rs485_tx_buffer, len) == HAL_OK) {
+            return true;
+        } else {
+            rs485_tx_busy = false;
+            HAL_GPIO_WritePin(RS485_DE_RE_GPIO_Port, RS485_DE_RE_Pin, GPIO_PIN_RESET);
+            return false;
+        }
+    }
+    
+    return false;
+}
+
+/**
+ * @brief Process received RS485 data
+ */
+static void RS485_ProcessReceivedData(void) {
+    // Process circular buffer
+    while (rs485_rx_tail != rs485_rx_head) {
+        uint8_t byte = rs485_rx_buffer[rs485_rx_tail];
+        rs485_rx_tail = (rs485_rx_tail + 1) % sizeof(rs485_rx_buffer);
+        
+        // Feed byte to both protocols
+        WIT_ProcessByte(&wit_protocol, byte);
+        MB_ProcessByte(&modbus_slave, byte);
+    }
+}
+
+/**
+ * @brief WitMotion streaming data callback
+ */
+static void WIT_StreamCallback(uint8_t id, const uint8_t* data, uint8_t len) {
+    // Handle received streaming data if needed
+    // For now, we only send data, don't expect to receive streaming frames
+}
+
+/**
+ * @brief WitMotion command callback
+ */
+static void WIT_CommandCallback(uint8_t addr, uint8_t func, uint8_t len, const uint8_t* data) {
+    // Handle received commands if needed
+    // Most commands are handled automatically by the protocol layer
+}
+
+/**
+ * @brief Process communication protocols
+ */
+static void Process_Communications(void) {
+    // Process received data
+    RS485_ProcessReceivedData();
+    
+    // Update Modbus cache with latest sensor data
+    MB_UpdateCache(&modbus_slave);
+    
+    // Process WitMotion streaming (automatic based on configured rate)
+    WIT_ProcessStreaming(&wit_protocol);
+    
+    // Handle Modbus timeouts
+    static uint32_t last_mb_check = 0;
+    uint32_t now = HAL_GetTick();
+    if ((now - last_mb_check) >= MB_TIMEOUT_MS) {
+        last_mb_check = now;
+        MB_HandleTimeout(&modbus_slave);
+    }
+}
+
+//=============================================================================
+// UART/DMA INTERRUPT CALLBACKS
+//=============================================================================
+
+/**
+ * @brief UART RX complete callback
+ */
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
+    if (huart->Instance == RS485_UART.Instance) {
+        // Move head pointer for circular buffer
+        rs485_rx_head = (rs485_rx_head + 1) % sizeof(rs485_rx_buffer);
+        
+        // Restart reception for next byte
+        HAL_UART_Receive_IT(&RS485_UART, &rs485_rx_buffer[rs485_rx_head], 1);
+    }
+}
+
+/**
+ * @brief UART TX complete callback  
+ */
+void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart) {
+    if (huart->Instance == RS485_UART.Instance) {
+        // Switch back to receive mode (DE/RE low)
+        HAL_GPIO_WritePin(RS485_DE_RE_GPIO_Port, RS485_DE_RE_Pin, GPIO_PIN_RESET);
+        rs485_tx_busy = false;
+    }
+}
+
+/**
+ * @brief UART error callback
+ */
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart) {
+    if (huart->Instance == RS485_UART.Instance) {
+        // Handle UART errors
+        rs485_tx_busy = false;
+        HAL_GPIO_WritePin(RS485_DE_RE_GPIO_Port, RS485_DE_RE_Pin, GPIO_PIN_RESET);
+        
+        // Restart reception
+        HAL_UART_Receive_IT(&RS485_UART, &rs485_rx_buffer[rs485_rx_head], 1);
+    }
+}
+
+//=============================================================================
+// SENSOR DATA PROCESSING
+//=============================================================================
+
+/**
+ * @brief Process sensor data and update snapshot
+ */
+static void Process_Sensor_Data(void) {
+    // Update sensor data snapshot for protocols
+    SNAP_UpdateFromSensors();
+    
+    // Update display data structures (legacy compatibility)
+    Update_Display_Data();
+}
+
+/**
+ * @brief Update display data from sensor readings
+ */
+static void Update_Display_Data(void) {
+    // Update FD_Sensor_Data_t structure for display
+    sensor_data.ax = (int32_t)(mpu_data.accel_x * 1000.0f);  // Convert to mg
+    sensor_data.ay = (int32_t)(mpu_data.accel_y * 1000.0f);
+    sensor_data.az = (int32_t)(mpu_data.accel_z * 1000.0f);
+    
+    sensor_data.gx = (int32_t)(mpu_data.gyro_x * 1000.0f);  // Convert to milli-dps
+    sensor_data.gy = (int32_t)(mpu_data.gyro_y * 1000.0f);
+    sensor_data.gz = (int32_t)(mpu_data.gyro_z * 1000.0f);
+    
+    sensor_data.mx = (int32_t)(ak_data.x_uT * 1000.0f);  // Convert to milli-µT
+    sensor_data.my = (int32_t)(ak_data.y_uT * 1000.0f);
+    sensor_data.mz = (int32_t)(ak_data.z_uT * 1000.0f);
+    
+    sensor_data.temp = (int32_t)(mpu_data.temp * 1000.0f);  // Convert to milli-celsius
+    
+    sensor_data.heading = ak_data.heading_deg;
+    
+    // Quaternion and Euler angles are updated in Update_Quaternion_Madgwick
 }
 
 /**
@@ -219,8 +491,9 @@ static void Init_Sensors(void) {
     
     HAL_Delay(100); // Let sensors stabilize and begin measurements
 
-    // Initialize quaternion filter to reasonable starting values
-    q0 = 1.0f; q1 = 0.0f; q2 = 0.0f; q3 = 0.0f;
+    // Initialize Madgwick filter
+    // Parameters: sample_freq = 100Hz, beta = 0.5 (responsive for real-time applications)
+    madgwick_init(&madgwick_filter, 100.0f, 0.5f);
 
     // Initialize quaternion data structure
     quat_data.q0 = 1.0f;
@@ -235,88 +508,50 @@ static void Init_Sensors(void) {
 // Note: Update_Sensor_Data() function has been integrated into StateMachine_Process()
 
 /**
- * @brief Simple complementary filter for attitude estimation
+ * @brief Madgwick AHRS filter for attitude estimation
  * @param ax, ay, az Accelerometer readings (g)
  * @param gx, gy, gz Gyroscope readings (rad/s)
- * @param mx, my, mz Magnetometer readings (µT) - used for yaw correction
- * @param dt Delta time (seconds)
+ * @param mx, my, mz Magnetometer readings (µT)
  */
-static void Update_Quaternion(float ax, float ay, float az, float gx, float gy, float gz, float mx, float my, float mz, float dt) {
+static void Update_Quaternion_Madgwick(float ax, float ay, float az, float gx, float gy, float gz, float mx, float my, float mz) {
     quat_update_count++; // Debug counter to verify function is called
-    // Simple approach: calculate Euler angles directly from accelerometer and gyroscope
-    static float roll_acc, pitch_acc, yaw_gyro = 0.0f;
-    static float roll_est = 0.0f, pitch_est = 0.0f, yaw_est = 0.0f;
-
-    // Calculate roll and pitch from accelerometer (when device is not accelerating)
+    
+    // Dynamic beta adjustment based on motion
     float accel_magnitude = sqrtf(ax * ax + ay * ay + az * az);
-
-    if (accel_magnitude > 0.5f && accel_magnitude < 1.5f) { // Only use accel when close to 1g
-        // Calculate roll and pitch from accelerometer
-        roll_acc = atan2f(ay, sqrtf(ax * ax + az * az)) * 57.295779513f;
-        pitch_acc = atan2f(-ax, sqrtf(ay * ay + az * az)) * 57.295779513f;
-
-        // Complementary filter: combine gyro and accel
-        roll_est = 0.98f * (roll_est + gy * dt * 57.295779513f) + 0.02f * roll_acc;
-        pitch_est = 0.98f * (pitch_est + gx * dt * 57.295779513f) + 0.02f * pitch_acc;
+    float gyro_magnitude = sqrtf(gx * gx + gy * gy + gz * gz);
+    
+    // Adjust beta based on motion level
+    float beta = 0.5f; // Default responsive value
+    
+    if (accel_magnitude < 0.8f || accel_magnitude > 1.2f) {
+        // High acceleration (not just gravity) - trust gyro more
+        beta = 0.2f;
+    } else if (gyro_magnitude < 0.1f) {
+        // Low rotation - can trust accelerometer more
+        beta = 0.8f;
+    }
+    
+    madgwick_set_beta(&madgwick_filter, beta);
+    
+    // Check if magnetometer data is valid for AHRS (9DOF) or use IMU only (6DOF)
+    if (mx != 0.0f || my != 0.0f || mz != 0.0f) {
+        // Use AHRS algorithm (9DOF) with magnetometer
+        madgwick_update_ahrs(&madgwick_filter, gx, gy, gz, ax, ay, az, mx, my, mz);
     } else {
-        // Only use gyroscope when accelerating
-        roll_est += gy * dt * 57.295779513f;
-        pitch_est += gx * dt * 57.295779513f;
+        // Use IMU algorithm (6DOF) without magnetometer
+        madgwick_update_imu(&madgwick_filter, gx, gy, gz, ax, ay, az);
     }
-
-    // Integrate yaw from gyroscope
-    yaw_gyro += gz * dt * 57.295779513f;
-
-    // Use magnetometer for yaw correction if available
-    if (mx != 0.0f || my != 0.0f) {
-        // Calculate magnetic heading
-        float mag_yaw = atan2f(my, mx) * 57.295779513f;
-        if (mag_yaw < 0) mag_yaw += 360.0f;
-
-        // Simple low-pass filter for yaw correction
-        yaw_est = 0.95f * yaw_gyro + 0.05f * mag_yaw;
-    } else {
-        yaw_est = yaw_gyro;
-    }
-
-    // Keep yaw in 0-360 range
-    while (yaw_est > 360.0f) yaw_est -= 360.0f;
-    while (yaw_est < 0.0f) yaw_est += 360.0f;
-    yaw_gyro = yaw_est; // Update integrated yaw
-
-    // Store Euler angles
-    quat_data.roll = roll_est;
-    quat_data.pitch = pitch_est;
-    quat_data.yaw = yaw_est;
-
-    // Convert Euler angles back to quaternion for display
-    float cr = cosf(roll_est * 0.008726646f * 0.5f);   // cos(roll/2)
-    float sr = sinf(roll_est * 0.008726646f * 0.5f);   // sin(roll/2)
-    float cp = cosf(pitch_est * 0.008726646f * 0.5f);  // cos(pitch/2)
-    float sp = sinf(pitch_est * 0.008726646f * 0.5f);  // sin(pitch/2)
-    float cy = cosf(yaw_est * 0.008726646f * 0.5f);    // cos(yaw/2)
-    float sy = sinf(yaw_est * 0.008726646f * 0.5f);    // sin(yaw/2)
-
-    // Quaternion multiplication (ZYX order)
-    q0 = cr * cp * cy + sr * sp * sy;
-    q1 = sr * cp * cy - cr * sp * sy;
-    q2 = cr * sp * cy + sr * cp * sy;
-    q3 = cr * cp * sy - sr * sp * cy;
-
-    // Normalize quaternion
-    float norm = sqrtf(q0*q0 + q1*q1 + q2*q2 + q3*q3);
-    if (norm > 0.0f) {
-        q0 /= norm;
-        q1 /= norm;
-        q2 /= norm;
-        q3 /= norm;
-    }
-
-    // Store quaternion data
-    quat_data.q0 = q0;
-    quat_data.q1 = q1;
-    quat_data.q2 = q2;
-    quat_data.q3 = q3;
+    
+    // Get updated quaternion and Euler angles from filter
+    madgwick_get_quaternion(&madgwick_filter, 
+                           &quat_data.q0, &quat_data.q1, 
+                           &quat_data.q2, &quat_data.q3);
+    
+    madgwick_get_euler(&madgwick_filter, 
+                      &quat_data.roll, &quat_data.pitch, &quat_data.yaw);
+    
+    // Ensure angles are in expected ranges
+    // Roll and Pitch: ±180°, Yaw: 0-360° (already handled in madgwick_get_euler)
 }
 
 /**
@@ -376,13 +611,10 @@ static void StateMachine_Process(void) {
                 sensor_data.gz = (int32_t)(mpu_data.gyro_z * 1000.0f);
                 sensor_data.temp = (int32_t)(mpu_data.temp * 1000.0f);
 
-                // Update quaternion filter
-                float dt = (current_time - last_sensor_update) / 1000.0f;
-                if (dt > 0.001f && dt < 0.1f) { // Reasonable dt range
-                    Update_Quaternion(mpu_data.accel_x, mpu_data.accel_y, mpu_data.accel_z,
-                                     mpu_data.gyro_x * 0.0174533f, mpu_data.gyro_y * 0.0174533f, mpu_data.gyro_z * 0.0174533f,
-                                     ak_data.x_uT, ak_data.y_uT, ak_data.z_uT, dt);
-                }
+                // Update Madgwick filter (no need for dt as it's handled internally)
+                Update_Quaternion_Madgwick(mpu_data.accel_x, mpu_data.accel_y, mpu_data.accel_z,
+                                          mpu_data.gyro_x * 0.0174533f, mpu_data.gyro_y * 0.0174533f, mpu_data.gyro_z * 0.0174533f,
+                                          ak_data.x_uT, ak_data.y_uT, ak_data.z_uT);
             }
             current_state = STATE_UPDATE_DISPLAY;
             break;
@@ -451,6 +683,11 @@ void HAL_SPI_TxCpltCallback(SPI_HandleTypeDef* hspi) {
     }
 }
 
+/**
+ * @brief UART callbacks for RS485 communication
+ */
+// Duplicate callback functions removed - using original implementations above
+
 /* USER CODE END 0 */
 
 /**
@@ -488,19 +725,29 @@ int main(void)
   MX_I2C3_Init();
   MX_TIM2_Init();
   MX_TIM3_Init();
-  MX_USART6_UART_Init();
+  MX_USART1_UART_Init();
   /* USER CODE BEGIN 2 */
   
   // Initialize display and FastDigits library
   Init_Display();
   
-  // Initialize sensors
+  // Initialize sensors (MPU9250 + AK09911 + Madgwick filter)
   Init_Sensors();
+  
+  // Initialize communication protocols (WitMotion + Modbus RTU)
+  Init_Communications();
+  
+  // Start system timers for scheduler
+  HAL_TIM_Base_Start_IT(&htim2); // 100 Hz sensor + communication
+  HAL_TIM_Base_Start_IT(&htim3); // 25-50 Hz UI
   
   // Display static labels
   HAL_Delay(100);
   FD_Draw_Static_Labels();
   HAL_Delay(200);
+  
+  // System initialization complete - ready for real-time operation
+  HAL_Delay(500);
 
   /* USER CODE END 2 */
 
@@ -511,11 +758,40 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    // Process state machine
-    StateMachine_Process();
+    //=========================================================================
+    // HIGH-SPEED SENSOR AND COMMUNICATION PROCESSING (100-200 Hz)
+    //=========================================================================
+    if (flag_sense) {
+      flag_sense = false;
+      
+      // Read sensors and update filter
+      SENSE_ReadAll();       // Read MPU9250 + AK09911
+      FILTER_Update();       // Update Madgwick AHRS filter
+      Process_Sensor_Data(); // Update snapshot for protocols
+    }
     
-    // Small delay to prevent excessive CPU usage
-    HAL_Delay(1);
+    //=========================================================================
+    // COMMUNICATION PROTOCOL PROCESSING (100-200 Hz)
+    //=========================================================================  
+    if (flag_comm) {
+      flag_comm = false;
+      Process_Communications(); // Handle WitMotion + Modbus protocols
+    }
+    
+    //=========================================================================
+    // USER INTERFACE UPDATE (25-50 Hz)
+    //=========================================================================
+    if (flag_ui) {
+      flag_ui = false;
+      UI_PushDirtyRects();   // Update display (non-blocking)
+    }
+    
+    //=========================================================================
+    // BACKGROUND PROCESSING
+    //=========================================================================
+    
+    // Legacy state machine for display compatibility (minimal processing)
+    StateMachine_Process();
   }
   /* USER CODE END 3 */
 }
@@ -762,37 +1038,44 @@ static void MX_TIM3_Init(void)
 }
 
 /**
+  * @brief USART1 Initialization Function
+  * @param None
+  * @retval None
+  */
+static void MX_USART1_UART_Init(void)
+{
+
+  /* USER CODE BEGIN USART1_Init 0 */
+
+  /* USER CODE END USART1_Init 0 */
+
+  /* USER CODE BEGIN USART1_Init 1 */
+
+  /* USER CODE END USART1_Init 1 */
+  huart1.Instance = USART1;
+  huart1.Init.BaudRate = 9600;
+  huart1.Init.WordLength = UART_WORDLENGTH_9B;
+  huart1.Init.StopBits = UART_STOPBITS_1;
+  huart1.Init.Parity = UART_PARITY_EVEN;
+  huart1.Init.Mode = UART_MODE_TX_RX;
+  huart1.Init.HwFlowCtl = UART_HWCONTROL_NONE;
+  huart1.Init.OverSampling = UART_OVERSAMPLING_16;
+  if (HAL_UART_Init(&huart1) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* USER CODE BEGIN USART1_Init 2 */
+
+  /* USER CODE END USART1_Init 2 */
+
+}
+
+/**
   * @brief USART6 Initialization Function
   * @param None
   * @retval None
   */
-static void MX_USART6_UART_Init(void)
-{
-
-  /* USER CODE BEGIN USART6_Init 0 */
-
-  /* USER CODE END USART6_Init 0 */
-
-  /* USER CODE BEGIN USART6_Init 1 */
-
-  /* USER CODE END USART6_Init 1 */
-  huart6.Instance = USART6;
-  huart6.Init.BaudRate = 115200;
-  huart6.Init.WordLength = UART_WORDLENGTH_8B;
-  huart6.Init.StopBits = UART_STOPBITS_1;
-  huart6.Init.Parity = UART_PARITY_NONE;
-  huart6.Init.Mode = UART_MODE_TX_RX;
-  huart6.Init.HwFlowCtl = UART_HWCONTROL_NONE;
-  huart6.Init.OverSampling = UART_OVERSAMPLING_16;
-  if (HAL_UART_Init(&huart6) != HAL_OK)
-  {
-    Error_Handler();
-  }
-  /* USER CODE BEGIN USART6_Init 2 */
-
-  /* USER CODE END USART6_Init 2 */
-
-}
+// MX_USART6_UART_Init function removed (no longer using UART6)
 
 /**
   * Enable DMA controller clock
@@ -817,9 +1100,15 @@ static void MX_DMA_Init(void)
   /* DMA2_Stream2_IRQn interrupt configuration */
   HAL_NVIC_SetPriority(DMA2_Stream2_IRQn, 0, 0);
   HAL_NVIC_EnableIRQ(DMA2_Stream2_IRQn);
+  /* DMA2_Stream5_IRQn interrupt configuration */
+  HAL_NVIC_SetPriority(DMA2_Stream5_IRQn, 0, 0);
+  HAL_NVIC_EnableIRQ(DMA2_Stream5_IRQn);
   /* DMA2_Stream6_IRQn interrupt configuration */
   HAL_NVIC_SetPriority(DMA2_Stream6_IRQn, 0, 0);
   HAL_NVIC_EnableIRQ(DMA2_Stream6_IRQn);
+  /* DMA2_Stream7_IRQn interrupt configuration */
+  HAL_NVIC_SetPriority(DMA2_Stream7_IRQn, 0, 0);
+  HAL_NVIC_EnableIRQ(DMA2_Stream7_IRQn);
 
 }
 
@@ -875,6 +1164,47 @@ static void MX_GPIO_Init(void)
 /* USER CODE BEGIN 4 */
 
 /* USER CODE END 4 */
+
+// Scheduler functions implementation
+static void SENSE_ReadAll(void) {
+    // Read MPU9250 via I2C3 (accelerometer + gyroscope)
+    if (MPU9250_ReadAll(&hi2c3, &mpu_data) == HAL_OK) {
+        // Read AK09911 via I2C1 (magnetometer)
+        AK09911_Read(&ak_device, &ak_data);
+    }
+}
+
+static void FILTER_Update(void) {
+    // Convert sensor data to appropriate units
+    float ax_g = mpu_data.accel_x;
+    float ay_g = mpu_data.accel_y; 
+    float az_g = mpu_data.accel_z;
+    
+    float gx_rads = mpu_data.gyro_x * (M_PI / 180.0f); // deg/s to rad/s
+    float gy_rads = mpu_data.gyro_y * (M_PI / 180.0f);
+    float gz_rads = mpu_data.gyro_z * (M_PI / 180.0f);
+    
+    float mx_ut = ak_data.x_uT;
+    float my_ut = ak_data.y_uT;
+    float mz_ut = ak_data.z_uT;
+    
+    // Update Madgwick filter (requires rad/s for gyro)
+    Update_Quaternion_Madgwick(ax_g, ay_g, az_g, gx_rads, gy_rads, gz_rads, mx_ut, my_ut, mz_ut);
+    
+    // Data will be updated via snapshot system and Update_Display_Data function
+}
+
+static void UI_PushDirtyRects(void) {
+    // TODO: Implement ST7735 dirty rectangle system with DMA
+    // For now, use legacy display update
+    static uint32_t last_display_update = 0;
+    uint32_t current_time = HAL_GetTick();
+    
+    if (current_time - last_display_update >= 40) { // ~25 Hz
+        last_display_update = current_time;
+        FD_Update_Display_Data(&sensor_data, &quat_data);
+    }
+}
 
 /**
   * @brief  This function is executed in case of error occurrence.

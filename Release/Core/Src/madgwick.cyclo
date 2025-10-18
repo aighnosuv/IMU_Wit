@@ -1,0 +1,8 @@
+../Core/Inc/madgwick.h:60:21:inv_sqrt	1
+../Core/Src/madgwick.c:10:6:madgwick_init	1
+../Core/Src/madgwick.c:231:6:madgwick_get_quaternion	1
+../Core/Src/madgwick.c:242:6:madgwick_get_euler	3
+../Core/Src/madgwick.c:38:6:madgwick_update_imu	4
+../Core/Src/madgwick.c:125:6:madgwick_update_ahrs	7
+../Core/Src/madgwick.c:275:6:madgwick_set_beta	1
+../Core/Src/madgwick.c:284:6:madgwick_set_sample_freq	1

@@ -1,8 +1,11 @@
 #include "modbus_map.h"
-#include "crc16_modbus.h"
+#include "crc16.h"
 #include "comms_modbus.h"
 #include "stm32f4xx_hal.h"
 #include <string.h>
+
+// Global register map instance (defined here, declared extern in header)
+modbus_register_map_t g_modbus_map = {0};
 
 // HWT905/WT901 compatible register array
 static uint16_t register_map[256];

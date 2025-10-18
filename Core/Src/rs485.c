@@ -15,6 +15,14 @@ static volatile uint32_t error_count = 0;
 static uint8_t rx_buffer[RS485_RX_BUFFER_SIZE];
 static uint8_t tx_buffer[RS485_TX_BUFFER_SIZE];
 
+// TX Ring buffer for DMA
+#define TX_RING_SIZE 512
+#define MAX_FRAME_SIZE 256
+static uint8_t tx_ring[TX_RING_SIZE];
+static volatile uint16_t tx_ring_head = 0;
+static volatile uint16_t tx_ring_tail = 0;
+static volatile bool tx_busy = false;
+
 void RS485_Init(void) {
     if (rs485_initialized) return;
     
@@ -34,6 +42,10 @@ void RS485_Init(void) {
     
     // Enable UART IDLE interrupt
     __HAL_UART_ENABLE_IT(&RS485_UART, UART_IT_IDLE);
+    
+    tx_ring_head = 0;
+    tx_ring_tail = 0;
+    tx_busy = false;
     
     rs485_initialized = true;
 }
@@ -112,28 +124,41 @@ void RS485_FlushRx(void) {
 void RS485_UART_IdleCallback(void) {
     if (!rs485_initialized) return;
     
-    // Calculate how much data was received
-    uint16_t dma_remaining = __HAL_DMA_GET_COUNTER(&hdma_usart6_rx);
-    uint16_t received = RS485_RX_BUFFER_SIZE - dma_remaining;
+    // Calculate how much data was received since last update
+    uint16_t dma_remaining = __HAL_DMA_GET_COUNTER(&hdma_usart1_rx);
+    uint16_t new_pos = RS485_RX_BUFFER_SIZE - dma_remaining;
     
-    // Update write position (circular buffer)
-    rx_write_pos = received % RS485_RX_BUFFER_SIZE;
-    rx_frame_count++;
+    // Only update if we received new data
+    if (new_pos != rx_write_pos) {
+        rx_write_pos = new_pos % RS485_RX_BUFFER_SIZE;
+        rx_frame_count++;
+    }
     
-    // Clear IDLE flag
-    __HAL_UART_CLEAR_IDLEFLAG(&RS485_UART);
+    // Clear IDLE flag (this is already done in USART1_IRQHandler)
+    // __HAL_UART_CLEAR_IDLEFLAG(&RS485_UART);
 }
 
 void RS485_UART_TxCpltCallback(void) {
     if (!rs485_initialized) return;
     
-    // Wait a bit for last bit to be transmitted
-    for (volatile int i = 0; i < 100; i++) __NOP();
-    
-    // Switch back to receive mode
-    RS485_SetReceiveMode();
-    rs485_transmitting = false;
+    // Mark transmission complete
+    tx_busy = false;
     tx_frame_count++;
+    
+    // Check if more frames are queued for transmission
+    if (tx_ring_head != tx_ring_tail) {
+        // More frames in queue - don't switch to RX mode yet
+        // The next frame will be processed by RS485_ProcessTxRx()
+    } else {
+        // No more frames - switch back to receive mode
+        RS485_SetReceiveMode();
+        rs485_transmitting = false;
+        
+        // Ensure DMA RX is still running - restart if needed
+        if (HAL_UART_GetState(&RS485_UART) != HAL_UART_STATE_BUSY_RX) {
+            HAL_UART_Receive_DMA(&RS485_UART, (uint8_t*)rx_buffer, RS485_RX_BUFFER_SIZE);
+        }
+    }
 }
 
 void RS485_DMA_RxCpltCallback(void) {
@@ -164,4 +189,105 @@ uint32_t RS485_GetTxFrameCount(void) {
 
 uint32_t RS485_GetErrorCount(void) {
     return error_count;
+}
+
+void RS485_RestartRx(void) {
+    if (!rs485_initialized) return;
+    
+    // Stop any ongoing RX
+    HAL_UART_DMAStop(&RS485_UART);
+    
+    // Restart DMA RX
+    HAL_UART_Receive_DMA(&RS485_UART, (uint8_t*)rx_buffer, RS485_RX_BUFFER_SIZE);
+    
+    // Reset RX buffer positions
+    rx_write_pos = 0;
+    rx_read_pos = 0;
+}
+
+// Debug counters (external from main.c)
+extern volatile uint32_t debug_tx_frames;
+
+// DMA TX Ring buffer functions
+bool RS485_Enqueue(const uint8_t *frame, uint16_t len) {
+    if (!rs485_initialized || len == 0 || len > MAX_FRAME_SIZE) {
+        return false;
+    }
+    
+    // Calculate space needed (length + frame data)
+    uint16_t space_needed = len + 2; // 2 bytes for length prefix
+    
+    // Calculate available space
+    uint16_t available;
+    if (tx_ring_head >= tx_ring_tail) {
+        available = TX_RING_SIZE - tx_ring_head + tx_ring_tail - 1;
+    } else {
+        available = tx_ring_tail - tx_ring_head - 1;
+    }
+    
+    if (available < space_needed) {
+        error_count++;
+        return false; // Ring buffer full
+    }
+    
+    // Disable interrupts to prevent corruption
+    __disable_irq();
+    
+    // Store length (2 bytes, big-endian)
+    tx_ring[tx_ring_head] = (len >> 8) & 0xFF;
+    tx_ring_head = (tx_ring_head + 1) % TX_RING_SIZE;
+    tx_ring[tx_ring_head] = len & 0xFF;
+    tx_ring_head = (tx_ring_head + 1) % TX_RING_SIZE;
+    
+    // Store frame data
+    for (uint16_t i = 0; i < len; i++) {
+        tx_ring[tx_ring_head] = frame[i];
+        tx_ring_head = (tx_ring_head + 1) % TX_RING_SIZE;
+    }
+    
+    __enable_irq();
+    
+    // Increment debug counter
+    debug_tx_frames++;
+    
+    return true;
+}
+
+void RS485_ProcessTxRx(void) {
+    if (!rs485_initialized) return;
+    
+    // Check if we can start a new transmission
+    if (!tx_busy && tx_ring_head != tx_ring_tail) {
+        // Extract frame from ring buffer
+        uint16_t frame_len;
+        
+        // Get length (2 bytes, big-endian)
+        frame_len = tx_ring[tx_ring_tail] << 8;
+        tx_ring_tail = (tx_ring_tail + 1) % TX_RING_SIZE;
+        frame_len |= tx_ring[tx_ring_tail];
+        tx_ring_tail = (tx_ring_tail + 1) % TX_RING_SIZE;
+        
+        if (frame_len > 0 && frame_len <= MAX_FRAME_SIZE) {
+            // Copy frame to TX buffer
+            for (uint16_t i = 0; i < frame_len; i++) {
+                tx_buffer[i] = tx_ring[tx_ring_tail];
+                tx_ring_tail = (tx_ring_tail + 1) % TX_RING_SIZE;
+            }
+            
+            // Start transmission
+            RS485_SetTransmitMode();
+            tx_busy = true;
+            rs485_transmitting = true;
+            
+            HAL_StatusTypeDef status = HAL_UART_Transmit_DMA(&RS485_UART, tx_buffer, frame_len);
+            if (status != HAL_OK) {
+                tx_busy = false;
+                RS485_SetReceiveMode();
+                error_count++;
+            }
+        } else {
+            // Invalid frame length, skip it
+            error_count++;
+        }
+    }
 }

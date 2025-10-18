@@ -1,0 +1,17 @@
+../Core/Src/wit_protocol.c:590:13:wit_reset_parser	0	static
+../Core/Src/wit_protocol.c:33:6:WIT_Init	24	static
+../Core/Src/wit_protocol.c:61:6:WIT_SetCallbacks	0	static
+../Core/Src/wit_protocol.c:207:6:WIT_SendCommandResponse	80	static
+../Core/Src/wit_protocol.c:312:6:WIT_ReadRegister	0	static
+../Core/Src/wit_protocol.c:358:6:WIT_GetStats	8	static
+../Core/Src/wit_protocol.c:366:6:WIT_Reset	0	static
+../Core/Src/wit_protocol.c:380:6:WIT_ConvertSensorData	0	static
+../Core/Src/wit_protocol.c:465:10:WIT_GetRateInterval	0	static
+../Core/Src/wit_protocol.c:283:6:WIT_SetStreamConfig	8	static
+../Core/Src/wit_protocol.c:321:6:WIT_WriteRegister	8	static
+../Core/Src/wit_protocol.c:494:9:WIT_CalculateStreamChecksum	0	static
+../Core/Src/wit_protocol.c:190:6:WIT_SendStreamFrame	32	static
+../Core/Src/wit_protocol.c:247:6:WIT_StreamFromSnapshot	24	static
+../Core/Src/wit_protocol.c:294:6:WIT_ProcessStreaming	16	static
+../Core/Src/wit_protocol.c:487:6:WIT_ValidateStreamChecksum	8	static
+../Core/Src/wit_protocol.c:68:6:WIT_ProcessByte	80	static
